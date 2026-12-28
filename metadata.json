@@ -1,0 +1,6 @@
+{
+  "name": "SwayamSetu",
+  "description": "Personal AI learning, dynamic themed calendar, zero-cost open resource library, Brain Arena challenges, real-life practical assessments, progress reports, and AI growth companion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

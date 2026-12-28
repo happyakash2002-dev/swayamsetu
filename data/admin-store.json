@@ -1,0 +1,239 @@
+{
+  "credentialHash": null,
+  "credentialSalt": null,
+  "claimedAt": null,
+  "config": {
+    "defaultModel": "gemini-helium",
+    "goalSystemPrompt": "Act as SwayamSetu's empathetic, rigorous personal development architect. Clarify ambiguous ambitions ethically, map overlapping skills, flag unrealistic timelines, and break ambitions into concrete measurable objectives across any academic, professional, creative, or life domain.",
+    "coachSystemPrompt": "Act as SwayamSetu's personal AI growth coach. Ground every reply in the learner's approved goals, schedule, completion history, and assessment feedback. Offer clear, actionable, encouraging steps without making clinical or psychological diagnoses.",
+    "ethicsGuardrailNote": "When users enter ambiguous terms like 'manipulative' or 'control people', ask clarifying questions to steer toward ethical persuasion, social intelligence, boundaries, and understanding human behavior.",
+    "allowUserResourceSubmissions": true,
+    "strictLicenseVerification": true,
+    "updatedAt": "2026-12-28T19:37:50.628Z"
+  },
+  "resourceQueue": [
+    {
+      "id": "res-queue-1",
+      "title": "Introduction to Consumer Psychology — Open Lecture Series",
+      "creator": "SWAYAM / IIM Faculty",
+      "platform": "SWAYAM",
+      "url": "https://swayam.gov.in/",
+      "category": "Psychology",
+      "format": "course",
+      "license": "Open Educational Access (Gov. of India)",
+      "verificationEvidence": "Official Ministry of Education free public course catalog.",
+      "attribution": "SWAYAM National Programme, Government of India",
+      "ownershipClass": "third_party_licensed",
+      "commercialUseAllowed": false,
+      "lastVerifiedDate": "2026-12-10",
+      "status": "verified",
+      "submittedBy": "Content Team"
+    },
+    {
+      "id": "res-queue-2",
+      "title": "OpenStax Principles of Marketing",
+      "creator": "OpenStax, Rice University",
+      "platform": "OpenStax",
+      "url": "https://openstax.org/details/books/principles-marketing",
+      "category": "Marketing",
+      "format": "book",
+      "license": "CC BY 4.0",
+      "verificationEvidence": "Explicit Creative Commons Attribution 4.0 license on OpenStax book page.",
+      "attribution": "OpenStax, Principles of Marketing (CC BY 4.0)",
+      "ownershipClass": "third_party_licensed",
+      "commercialUseAllowed": true,
+      "lastVerifiedDate": "2026-12-12",
+      "status": "verified",
+      "submittedBy": "Content Team"
+    },
+    {
+      "id": "res-queue-3",
+      "title": "NPTEL Sustainable Agriculture & Soil Health",
+      "creator": "IIT Kharagpur / NPTEL",
+      "platform": "NPTEL",
+      "url": "https://nptel.ac.in/",
+      "category": "Agriculture",
+      "format": "course",
+      "license": "CC BY-SA 4.0",
+      "verificationEvidence": "NPTEL open archive states CC BY-SA 4.0 license terms for open courseware.",
+      "attribution": "NPTEL / IIT Faculty (CC BY-SA 4.0)",
+      "ownershipClass": "third_party_licensed",
+      "commercialUseAllowed": true,
+      "lastVerifiedDate": "2026-12-08",
+      "status": "pending",
+      "submittedBy": "AI Discovery Candidate",
+      "notes": "Awaiting final reviewer confirmation of specific module permalink."
+    },
+    {
+      "id": "res-queue-4",
+      "title": "MIT OpenCourseWare — Practical Negotiation & Leadership",
+      "creator": "MIT Sloan School of Management",
+      "platform": "MIT OpenCourseWare",
+      "url": "https://ocw.mit.edu/",
+      "category": "Leadership",
+      "format": "course",
+      "license": "CC BY-NC-SA 4.0",
+      "verificationEvidence": "MIT OCW global licensing policy verified on site footer.",
+      "attribution": "MIT OpenCourseWare (CC BY-NC-SA 4.0)",
+      "ownershipClass": "third_party_licensed",
+      "commercialUseAllowed": false,
+      "lastVerifiedDate": "2026-12-15",
+      "status": "pending",
+      "submittedBy": "Community Submission",
+      "notes": "Confirm non-commercial attribution banner before promoting to Featured."
+    }
+  ],
+  "rubrics": [
+    {
+      "id": "rub-critical",
+      "skill": "Critical Thinking",
+      "description": "Evaluates evidence analysis, assumption checking, and structured reasoning.",
+      "criteria": [
+        {
+          "level": "Foundational",
+          "scoreRange": "0-49",
+          "descriptor": "Relies on surface reaction without weighing alternatives or evidence."
+        },
+        {
+          "level": "Developing",
+          "scoreRange": "50-74",
+          "descriptor": "Identifies main trade-offs and cites at least one supporting reason."
+        },
+        {
+          "level": "Proficient",
+          "scoreRange": "75-89",
+          "descriptor": "Weighs opposing viewpoints, flags bias, and justifies conclusions clearly."
+        },
+        {
+          "level": "Exceptional",
+          "scoreRange": "90-100",
+          "descriptor": "Synthesizes nuance, second-order impacts, and testable next steps."
+        }
+      ],
+      "updatedAt": "2026-12-28T19:37:50.628Z"
+    },
+    {
+      "id": "rub-comm",
+      "skill": "Communication",
+      "description": "Measures clarity, tone, active listening, and persuasion ethics.",
+      "criteria": [
+        {
+          "level": "Foundational",
+          "scoreRange": "0-49",
+          "descriptor": "Unclear or reactive framing that overlooks the audience's perspective."
+        },
+        {
+          "level": "Developing",
+          "scoreRange": "50-74",
+          "descriptor": "Addresses the core point politely with basic structure."
+        },
+        {
+          "level": "Proficient",
+          "scoreRange": "75-89",
+          "descriptor": "Empathetic, structured message that invites constructive dialogue."
+        },
+        {
+          "level": "Exceptional",
+          "scoreRange": "90-100",
+          "descriptor": "Frames shared interests precisely and closes with an actionable next step."
+        }
+      ],
+      "updatedAt": "2026-12-28T19:37:50.628Z"
+    },
+    {
+      "id": "rub-leadership",
+      "skill": "Leadership",
+      "description": "Evaluates accountability, conflict resolution, and empowering others.",
+      "criteria": [
+        {
+          "level": "Foundational",
+          "scoreRange": "0-49",
+          "descriptor": "Avoids ownership or shifts blame when obstacles appear."
+        },
+        {
+          "level": "Developing",
+          "scoreRange": "50-74",
+          "descriptor": "Takes partial ownership and assigns basic corrective tasks."
+        },
+        {
+          "level": "Proficient",
+          "scoreRange": "75-89",
+          "descriptor": "Balances accountability with support, clarifying priorities calmly."
+        },
+        {
+          "level": "Exceptional",
+          "scoreRange": "90-100",
+          "descriptor": "Turns setbacks into resilient systems while elevating team trust."
+        }
+      ],
+      "updatedAt": "2026-12-28T19:37:50.628Z"
+    },
+    {
+      "id": "rub-ethics",
+      "skill": "Ethical Judgement",
+      "description": "Evaluates fairness, transparency, and respect for autonomy.",
+      "criteria": [
+        {
+          "level": "Foundational",
+          "scoreRange": "0-49",
+          "descriptor": "Prioritizes short-term win over honesty or stakeholder trust."
+        },
+        {
+          "level": "Developing",
+          "scoreRange": "50-74",
+          "descriptor": "Follows stated rules with basic awareness of stakeholders."
+        },
+        {
+          "level": "Proficient",
+          "scoreRange": "75-89",
+          "descriptor": "Chooses transparent, fair options that uphold long-term trust."
+        },
+        {
+          "level": "Exceptional",
+          "scoreRange": "90-100",
+          "descriptor": "Anticipates unintended harms and designs ethical win-win solutions."
+        }
+      ],
+      "updatedAt": "2026-12-28T19:37:50.628Z"
+    }
+  ],
+  "feedback": [
+    {
+      "id": "fb-1",
+      "timestamp": "2026-12-28T19:37:50.628Z",
+      "userName": "Akash Joshi (Demo)",
+      "category": "Brain Arena",
+      "message": "Mystery Detective cases tied to marketing negotiation are super engaging.",
+      "status": "reviewed"
+    },
+    {
+      "id": "fb-2",
+      "timestamp": "2026-12-28T19:37:50.628Z",
+      "userName": "Learner Feedback",
+      "category": "Resource Library",
+      "message": "Would love more CC-licensed regional language podcasts for finance basics.",
+      "status": "open"
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "log-init",
+      "timestamp": "2026-12-28T19:37:50.628Z",
+      "actor": "system",
+      "role": "system",
+      "action": "STORE_INITIALIZED",
+      "target": "admin-store",
+      "detail": "Default rubrics, strict licensing policy, and starter verification queue initialized."
+    }
+  ],
+  "aiCallStats": {
+    "interpretGoals": 0,
+    "generateProgramme": 0,
+    "generateChallenge": 0,
+    "generateScenario": 0,
+    "evaluateResponse": 0,
+    "coachChat": 0,
+    "reschedule": 0,
+    "reportInsights": 0
+  }
+}
