@@ -1,17 +1,20 @@
 import React from "react";
 import { ArrowRight, Compass, ShieldCheck, BookOpen, Gamepad2 } from "lucide-react";
 import { MountainSunriseHero, SwayamSetuLogo } from "./Artwork.tsx";
+import { PWAInstallButton } from "./PWAInstallButton.tsx";
 
 interface WelcomeScreenProps {
   onStartOnboarding: () => void;
   onStartDemo: () => void;
   onOpenAdmin: () => void;
+  onOpenPrivacy: () => void;
 }
 
 export function WelcomeScreen({
   onStartOnboarding,
   onStartDemo,
   onOpenAdmin,
+  onOpenPrivacy,
 }: WelcomeScreenProps) {
   return (
     <div className="min-h-screen w-full relative overflow-hidden bg-[#0F1B4C] text-white flex flex-col">
@@ -34,6 +37,12 @@ export function WelcomeScreen({
           <a href="#pillars" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
             Zero-Cost Policy
           </a>
+          <button
+            onClick={onOpenPrivacy}
+            className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Privacy Policy
+          </button>
           <button
             onClick={onOpenAdmin}
             className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -85,11 +94,19 @@ export function WelcomeScreen({
                 <Compass className="w-4 h-4 text-[#FDE68A]" />
                 <span>Explore Demo Journey</span>
               </button>
+              <PWAInstallButton variant="dark" />
             </div>
 
-            <p className="text-xs text-blue-100/75 pt-1">
-              Local browser privacy · Free open-license resources only · Server-protected AI coaching
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-blue-100/75 pt-1">
+              <span>Local browser privacy · Free open-license resources only</span>
+              <span aria-hidden="true">·</span>
+              <button
+                onClick={onOpenPrivacy}
+                className="text-[#FDE68A] hover:underline cursor-pointer"
+              >
+                Privacy Policy
+              </button>
+            </div>
           </div>
 
           <div id="journey" className="lg:col-span-5">

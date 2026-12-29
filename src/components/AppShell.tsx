@@ -10,11 +10,13 @@ import {
   MessageCircle,
   Settings,
   Shield,
+  FileText,
   Menu,
   X,
 } from "lucide-react";
 import { AppState, NavSection } from "../types.ts";
 import { LearnerAvatar, SwayamSetuLogo } from "./Artwork.tsx";
+import { PWAInstallButton } from "./PWAInstallButton.tsx";
 import { getLevelInfo } from "../utils/gamification.ts";
 
 interface AppShellProps {
@@ -101,7 +103,18 @@ export function AppShell({
             );
           })}
 
-          <div className="pt-3 mt-3 border-t border-[#F1F5F9]">
+          <div className="pt-3 mt-3 border-t border-[#F1F5F9] space-y-1">
+            <button
+              onClick={() => go("privacy")}
+              className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer whitespace-nowrap ${
+                activeSection === "privacy"
+                  ? "bg-[#EEF2FF] text-[#3B4FE4] font-semibold"
+                  : "text-[#475569] hover:bg-[#F8FAFF] hover:text-[#0F172A]"
+              }`}
+            >
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>Privacy Policy</span>
+            </button>
             <button
               onClick={() => go("admin")}
               className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer whitespace-nowrap ${
@@ -117,6 +130,7 @@ export function AppShell({
         </nav>
 
         <div className="p-4 border-t border-[#F1F5F9] space-y-3">
+          <PWAInstallButton variant="sidebar" />
           {state.mode === "demo" && (
             <button
               onClick={() => onSwitchMode("personal")}
@@ -192,12 +206,26 @@ export function AppShell({
                 );
               })}
               <button
+                onClick={() => go("privacy")}
+                className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center gap-3 border-t border-[#F1F5F9] mt-2 pt-2 cursor-pointer ${
+                  activeSection === "privacy"
+                    ? "bg-[#EEF2FF] text-[#3B4FE4] font-semibold"
+                    : "text-[#334155]"
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                <span>Privacy Policy</span>
+              </button>
+              <button
                 onClick={() => go("admin")}
-                className="w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center gap-3 text-[#334155] border-t border-[#F1F5F9] mt-2 pt-2 cursor-pointer"
+                className="w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center gap-3 text-[#334155] cursor-pointer"
               >
                 <Shield className="w-4 h-4" />
                 <span>Admin Portal</span>
               </button>
+              <div className="pt-3">
+                <PWAInstallButton variant="sidebar" />
+              </div>
             </div>
           </div>
         </div>

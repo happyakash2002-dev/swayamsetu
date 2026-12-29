@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { getAdminStore } from "./adminStore.ts";
+import { getAdminConfig } from "../src/db/adminRepo.ts";
 
 let cachedClient: GoogleGenAI | null = null;
 let cachedKey: string | undefined;
@@ -23,9 +23,9 @@ export function getGeminiClient(): GoogleGenAI {
   return cachedClient;
 }
 
-export function getConfiguredModel(): "gemini-helium" | "gemini-3.5-flash-lite" {
-  const store = getAdminStore();
-  return store.config.defaultModel === "gemini-3.5-flash-lite"
+export async function getConfiguredModel(): Promise<"gemini-helium" | "gemini-3.5-flash-lite"> {
+  const cfg = await getAdminConfig();
+  return cfg.defaultModel === "gemini-3.5-flash-lite"
     ? "gemini-3.5-flash-lite"
     : "gemini-helium";
 }
@@ -50,7 +50,7 @@ export async function runStructuredInteraction<T>(params: {
   contextLabel: string;
 }): Promise<T> {
   const ai = getGeminiClient();
-  const model = getConfiguredModel();
+  const model = await getConfiguredModel();
 
   const interaction = await ai.interactions.create({
     model,
@@ -73,10 +73,13 @@ export async function runCoachChat(params: {
   learnerContext: string;
 }): Promise<string> {
   const ai = getGeminiClient();
-  const model = getConfiguredModel();
-  const store = getAdminStore();
+  const cfg = await getAdminConfig();
+  const model =
+    cfg.defaultModel === "gemini-3.5-flash-lite"
+      ? "gemini-3.5-flash-lite"
+      : "gemini-helium";
 
-  const systemInstruction = `${store.config.coachSystemPrompt}\n\n${store.config.ethicsGuardrailNote}\n\nActive Learner Context:\n${params.learnerContext}\n\nFormatting rules: Keep replies concise, structured with clean headings or bullet points when helpful, practical, and encouraging. Never claim to diagnose medical or psychological conditions. Never recommend paid books or paid courses — only legally free, open-access, public-domain, or Creative Commons learning material.`;
+  const systemInstruction = `${cfg.coachSystemPrompt}\n\n${cfg.ethicsGuardrailNote}\n\nActive Learner Context:\n${params.learnerContext}\n\nFormatting rules: Keep replies concise, structured with clean headings or bullet points when helpful, practical, and encouraging. Never claim to diagnose medical or psychological conditions. Never recommend paid books or paid courses — only legally free, open-access, public-domain, or Creative Commons learning material.`;
 
   const priorSteps = params.history.slice(-10).map((msg) =>
     msg.role === "user"

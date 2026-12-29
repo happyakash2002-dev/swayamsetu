@@ -6,18 +6,27 @@ import { createServer as createViteServer } from "vite";
 import {
   AdminRole,
   appendAuditLog,
-  createAdminSession,
-  getAdminSession,
-  getAdminStore,
-  hasEnvPasscode,
-  hashPassword,
+  getAdminConfig,
+  getAiStatsMap,
+  getInitialAdminEmail,
   incrementAiStat,
+  insertFeedback,
+  insertSubmittedResource,
+  isAdminRole,
   isValidSafeHttpUrl,
-  revokeAdminSession,
-  saveAdminStore,
-  verifyEnvPasscode,
-  verifyPassword,
-} from "./server/adminStore.ts";
+  listAuditLogs,
+  listFeedback,
+  listResources,
+  listRubrics,
+  listUsersForAdmin,
+  syncFirebaseUser,
+  updateAdminConfig,
+  updateFeedbackStatus,
+  updateResourceStatus,
+  updateRubricDescription,
+  updateUserRole,
+} from "./src/db/adminRepo.ts";
+import { AuthRequest, requireFirebaseAuth } from "./src/middleware/auth.ts";
 import { runCoachChat, runStructuredInteraction } from "./server/ai.ts";
 
 const app = express();
@@ -53,7 +62,7 @@ function cleanString(value: unknown, maxLen = 1000): string {
 }
 
 function handleApiError(res: Response, err: unknown, fallbackMessage: string) {
-  const errorObj = err as { status?: number; message?: string; code?: number };
+  const errorObj = err as { status?: number; message?: string };
   const status =
     typeof errorObj?.status === "number" && errorObj.status >= 400 && errorObj.status < 600
       ? errorObj.status
@@ -76,7 +85,50 @@ function handleApiError(res: Response, err: unknown, fallbackMessage: string) {
   return res.status(status).json({ error: fallbackMessage });
 }
 
-// Health endpoint (non-sensitive)
+interface AdminAuthedRequest extends AuthRequest {
+  dbUser?: {
+    id: number;
+    uid: string;
+    email: string;
+    displayName: string;
+    role: string;
+  };
+}
+
+function requireAdminRole(allowedRoles?: AdminRole[]) {
+  return async (req: AdminAuthedRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const fbUser = req.user;
+      if (!fbUser || !fbUser.uid) {
+        res.status(401).json({ error: "Google sign-in required." });
+        return;
+      }
+      const dbUser = await syncFirebaseUser(
+        fbUser.uid,
+        fbUser.email || "",
+        fbUser.name || ""
+      );
+      if (!isAdminRole(dbUser.role)) {
+        res.status(403).json({
+          error: "This Google account does not have administrator access.",
+        });
+        return;
+      }
+      if (allowedRoles && dbUser.role !== "super_admin" && !allowedRoles.includes(dbUser.role)) {
+        res.status(403).json({
+          error: `Your role (${dbUser.role}) does not have permission for this action.`,
+        });
+        return;
+      }
+      req.dbUser = dbUser;
+      next();
+    } catch (err) {
+      handleApiError(res, err, "Could not verify administrator permissions.");
+    }
+  };
+}
+
+// Health check
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
@@ -85,94 +137,91 @@ app.get("/api/health", (_req, res) => {
         process.env.GEMINI_API_KEY.trim() !== "" &&
         process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"
     ),
+    databaseBacked: true,
+    authMode: "firebase-google",
   });
 });
 
-// Public approved resource library feed from server governance queue
-app.get("/api/resources/approved", (_req, res) => {
-  const store = getAdminStore();
-  const approved = store.resourceQueue
-    .filter((r) => r.status === "verified" && isValidSafeHttpUrl(r.url))
-    .map((r) => ({ ...r }));
-  res.json({ resources: approved });
+// Public approved open resource feed (from PostgreSQL)
+app.get("/api/resources/approved", async (_req, res) => {
+  try {
+    const rows = await listResources(true);
+    const approved = rows.filter((r) => isValidSafeHttpUrl(r.url));
+    res.json({ resources: approved });
+  } catch (err) {
+    handleApiError(res, err, "Could not load verified resources.");
+  }
 });
 
-// Allow learners to submit a free resource candidate (goes to Pending Verification)
-app.post("/api/resources/submit", rateLimit(15, "res-submit"), (req, res) => {
-  const store = getAdminStore();
-  if (!store.config.allowUserResourceSubmissions) {
-    return res.status(403).json({ error: "Resource submissions are currently paused by an administrator." });
-  }
-  const title = cleanString(req.body?.title, 180);
-  const creator = cleanString(req.body?.creator, 140);
-  const platform = cleanString(req.body?.platform, 100);
-  const url = cleanString(req.body?.url, 500);
-  const category = cleanString(req.body?.category, 80);
-  const format = cleanString(req.body?.format, 40) || "article";
-  const license = cleanString(req.body?.license, 120);
-  const verificationEvidence = cleanString(req.body?.verificationEvidence, 400);
-  const attribution = cleanString(req.body?.attribution, 250);
-  const submittedBy = cleanString(req.body?.submittedBy, 100) || "Learner";
+// Public learner submission -> enters PostgreSQL pending verification queue
+app.post("/api/resources/submit", rateLimit(15, "res-submit"), async (req, res) => {
+  try {
+    const cfg = await getAdminConfig();
+    if (!cfg.allowUserResourceSubmissions) {
+      return res.status(403).json({ error: "Resource submissions are currently paused by an administrator." });
+    }
+    const title = cleanString(req.body?.title, 180);
+    const creator = cleanString(req.body?.creator, 140);
+    const platform = cleanString(req.body?.platform, 100);
+    const url = cleanString(req.body?.url, 500);
+    const category = cleanString(req.body?.category, 80);
+    const format = cleanString(req.body?.format, 40) || "courses";
+    const license = cleanString(req.body?.license, 120);
+    const verificationEvidence = cleanString(req.body?.verificationEvidence, 400);
+    const attribution = cleanString(req.body?.attribution, 250);
+    const submittedBy = cleanString(req.body?.submittedBy, 100) || "Learner";
 
-  if (!title || !creator || !platform || !url || !license) {
-    return res.status(400).json({ error: "Title, creator, platform, URL, and licence are required." });
-  }
-  if (!isValidSafeHttpUrl(url)) {
-    return res.status(400).json({ error: "Please provide a valid http:// or https:// resource URL." });
-  }
+    if (!title || !creator || !platform || !url || !license) {
+      return res.status(400).json({ error: "Title, creator, platform, URL, and licence are required." });
+    }
+    if (!isValidSafeHttpUrl(url)) {
+      return res.status(400).json({ error: "Please provide a valid http:// or https:// resource URL." });
+    }
 
-  const record = {
-    id: `res-sub-${crypto.randomUUID().slice(0, 8)}`,
-    title,
-    creator,
-    platform,
-    url,
-    category: category || "General",
-    format,
-    license,
-    verificationEvidence: verificationEvidence || "Submitted by learner for licensing review.",
-    attribution: attribution || `${creator} via ${platform}`,
-    ownershipClass: "third_party_licensed" as const,
-    commercialUseAllowed: false,
-    lastVerifiedDate: new Date().toISOString().slice(0, 10),
-    status: "pending" as const,
-    submittedBy,
-    notes: "Awaiting administrator licence verification.",
-  };
-
-  store.resourceQueue.unshift(record);
-  saveAdminStore(store);
-  appendAuditLog(submittedBy, "support_admin", "RESOURCE_SUBMITTED", record.id, `Submitted "${title}" (${license}).`);
-  res.status(201).json({ resource: record });
+    const record = await insertSubmittedResource({
+      id: `res-sub-${crypto.randomUUID().slice(0, 8)}`,
+      title,
+      creator,
+      platform,
+      url,
+      category: category || "General",
+      format,
+      license,
+      verificationEvidence: verificationEvidence || "Submitted by learner for licensing review.",
+      attribution: attribution || `${creator} via ${platform}`,
+      submittedBy,
+    });
+    await appendAuditLog(submittedBy, "learner", "RESOURCE_SUBMITTED", record.id, `Submitted "${title}" (${license}).`);
+    res.status(201).json({ resource: record });
+  } catch (err) {
+    handleApiError(res, err, "Could not submit resource for review.");
+  }
 });
 
-// Learner feedback submission
-app.post("/api/feedback", rateLimit(15, "feedback"), (req, res) => {
-  const userName = cleanString(req.body?.userName, 100) || "Learner";
-  const category = cleanString(req.body?.category, 80) || "General";
-  const message = cleanString(req.body?.message, 1200);
-  if (!message) {
-    return res.status(400).json({ error: "Feedback message cannot be empty." });
+// Public learner feedback -> stored in PostgreSQL
+app.post("/api/feedback", rateLimit(15, "feedback"), async (req, res) => {
+  try {
+    const userName = cleanString(req.body?.userName, 100) || "Learner";
+    const category = cleanString(req.body?.category, 80) || "General";
+    const message = cleanString(req.body?.message, 1200);
+    if (!message) {
+      return res.status(400).json({ error: "Feedback message cannot be empty." });
+    }
+    const entry = await insertFeedback(userName, category, message);
+    res.status(201).json({ feedback: entry });
+  } catch (err) {
+    handleApiError(res, err, "Could not submit feedback.");
   }
-  const store = getAdminStore();
-  const entry = {
-    id: `fb-${crypto.randomUUID().slice(0, 8)}`,
-    timestamp: new Date().toISOString(),
-    userName,
-    category,
-    message,
-    status: "open" as const,
-  };
-  store.feedback.unshift(entry);
-  if (store.feedback.length > 200) store.feedback = store.feedback.slice(0, 200);
-  saveAdminStore(store);
-  res.status(201).json({ feedback: entry });
 });
 
-// Public read-only rubrics so learners see transparent evaluation criteria
-app.get("/api/rubrics", (_req, res) => {
-  const store = getAdminStore();
-  res.json({ rubrics: store.rubrics });
+// Public read-only rubrics
+app.get("/api/rubrics", async (_req, res) => {
+  try {
+    const rows = await listRubrics();
+    res.json({ rubrics: rows });
+  } catch (err) {
+    handleApiError(res, err, "Could not load evaluation rubrics.");
+  }
 });
 
 // ============================================================
@@ -190,15 +239,15 @@ app.post("/api/ai/interpret-goals", rateLimit(20, "ai-interpret"), async (req, r
       return res.status(400).json({ error: "Please enter at least one ambition before interpreting." });
     }
 
-    const store = getAdminStore();
+    const cfg = await getAdminConfig();
     const result = await runStructuredInteraction({
       contextLabel: "interpreting your goals",
-      systemInstruction: `${store.config.goalSystemPrompt}\n${store.config.ethicsGuardrailNote}\nReturn valid JSON matching the exact schema.`,
-      prompt: `Analyze these three open-ended learner entries:\n1. What they want to learn/develop: "${learnInput || "(empty)"}"\n2. What skills/abilities they want to improve: "${skillsInput || "(empty)"}"\n3. What they want to become/accomplish: "${becomeInput || "(empty)"}"\n\nLearner profile: ${profileSummary || "Not specified"}\n\nIdentify underlying subjects, convert ambitions into 3 to 5 clear measurable objectives, detect overlapping skills, flag unrealistic timelines or scope conflicts, and ask clarifying questions for any ambiguous or ethically sensitive phrasing (for example, if someone mentions 'manipulative', ask whether they mean ethical persuasion, social intelligence, or recognizing manipulation). Keep every objective ethical, practical, and tailored to zero-cost learning.`,
+      systemInstruction: `${cfg.goalSystemPrompt}\n${cfg.ethicsGuardrailNote}\nReturn valid JSON matching the exact schema.`,
+      prompt: `Analyze these three open-ended learner entries:\n1. What they want to learn/develop: "${learnInput || "(empty)"}"\n2. What skills/abilities they want to improve: "${skillsInput || "(empty)"}"\n3. What they want to become/accomplish: "${becomeInput || "(empty)"}"\n\nLearner profile: ${profileSummary || "Not specified"}\n\nIdentify underlying subjects, convert ambitions into 3 to 5 clear measurable objectives, detect overlapping skills, flag unrealistic timelines or scope conflicts, and ask clarifying questions for any ambiguous or ethically sensitive phrasing.`,
       schema: {
         type: "object",
         properties: {
-          summary: { type: "string", description: "Warm 2-sentence summary of the learner's overall direction." },
+          summary: { type: "string" },
           objectives: {
             type: "array",
             items: {
@@ -251,7 +300,7 @@ app.post("/api/ai/interpret-goals", rateLimit(20, "ai-interpret"), async (req, r
       },
     });
 
-    incrementAiStat("interpretGoals");
+    await incrementAiStat("interpretGoals");
     res.json(result);
   } catch (err) {
     handleApiError(res, err, "Could not interpret your goals right now.");
@@ -272,11 +321,11 @@ app.post("/api/ai/generate-programme", rateLimit(12, "ai-plan"), async (req, res
       return res.status(400).json({ error: "Please provide at least one approved learning objective." });
     }
 
-    const store = getAdminStore();
+    const cfg = await getAdminConfig();
     const result = await runStructuredInteraction({
       contextLabel: "generating your personalized roadmap",
-      systemInstruction: `${store.config.goalSystemPrompt}\n${store.config.ethicsGuardrailNote}\nAll suggested activities must rely solely on legally free, open-access, public-domain, or Creative Commons learning material. Do NOT invent fake URLs — leave suggestedResourceQuery descriptive so the app links verified free repositories or marks candidates pending review.`,
-      prompt: `Generate a structured learning programme starting on ${startDate} for duration "${durationLabel}" (${dailyMinutes} min/day).\nLearner profile: ${profileSummary}\nPreferred formats: ${formatsSummary || "All open formats"}\nClarifications: ${clarificationAnswers || "None"}\nApproved objectives: ${JSON.stringify(objectives)}\n\nCreate:\n- A motivating programme title and overview\n- Up to 3 dynamic monthly themes with themeMotif chosen strictly from: marketing, psychology, finance, agriculture, tech, leadership, science, humanities\n- 4 weekly milestones\n- 14 focused daily activities starting sequentially from ${startDate} covering topics, objectives, key concepts, practical exercise, format, and suggested resource title/platform (SWAYAM, NPTEL, OpenStax, MIT OpenCourseWare, Khan Academy, Project Gutenberg, arXiv, Wikimedia, or verified public podcasts/YouTube lectures).`,
+      systemInstruction: `${cfg.goalSystemPrompt}\n${cfg.ethicsGuardrailNote}\nAll suggested activities must rely solely on legally free, open-access, public-domain, or Creative Commons learning material.`,
+      prompt: `Generate a structured learning programme starting on ${startDate} for duration "${durationLabel}" (${dailyMinutes} min/day).\nLearner profile: ${profileSummary}\nPreferred formats: ${formatsSummary || "All open formats"}\nClarifications: ${clarificationAnswers || "None"}\nApproved objectives: ${JSON.stringify(objectives)}\n\nCreate a programme title, overview, up to 3 dynamic monthly themes (motif in: marketing, psychology, finance, agriculture, tech, leadership, science, humanities), 4 weekly milestones, and 14 daily activities starting from ${startDate}.`,
       schema: {
         type: "object",
         properties: {
@@ -287,7 +336,7 @@ app.post("/api/ai/generate-programme", rateLimit(12, "ai-plan"), async (req, res
             items: {
               type: "object",
               properties: {
-                monthKey: { type: "string", description: "YYYY-MM format" },
+                monthKey: { type: "string" },
                 monthLabel: { type: "string" },
                 themeTitle: { type: "string" },
                 focusSummary: { type: "string" },
@@ -316,7 +365,7 @@ app.post("/api/ai/generate-programme", rateLimit(12, "ai-plan"), async (req, res
             items: {
               type: "object",
               properties: {
-                dateOffset: { type: "integer", description: "0 for startDate, 1 for next day, etc." },
+                dateOffset: { type: "integer" },
                 goalCategory: { type: "string" },
                 topic: { type: "string" },
                 objective: { type: "string" },
@@ -348,7 +397,7 @@ app.post("/api/ai/generate-programme", rateLimit(12, "ai-plan"), async (req, res
       },
     });
 
-    incrementAiStat("generateProgramme");
+    await incrementAiStat("generateProgramme");
     res.json(result);
   } catch (err) {
     handleApiError(res, err, "Could not generate your learning programme right now.");
@@ -365,8 +414,8 @@ app.post("/api/ai/generate-challenge", rateLimit(25, "ai-challenge"), async (req
     const result = await runStructuredInteraction({
       contextLabel: "creating your Brain Arena challenge",
       systemInstruction:
-        "You design joyful, thought-provoking Brain Arena challenges for SwayamSetu. Make challenges feel like detective cases, negotiations, strategy simulations, riddles, or debates—never dry school exams. Provide crisp explanations and actionable takeaways.",
-      prompt: `Create a "${category}" challenge at "${difficulty}" difficulty in mode "${mode}" aligned with these learner goals: ${goalsSummary || "critical thinking, communication, decision-making"}.\nIf mode is "written", include 0 options and a strong reflection prompt plus idealKeyPoints.\nIf mode is "choice", include 4 plausible options where one is best (0-indexed correctIndex) and explain why the other options fall short.`,
+        "You design joyful, thought-provoking Brain Arena challenges for SwayamSetu. Make challenges feel like detective cases, negotiations, strategy simulations, riddles, or debates—never dry school exams.",
+      prompt: `Create a "${category}" challenge at "${difficulty}" difficulty in mode "${mode}" aligned with goals: ${goalsSummary || "critical thinking, communication"}.`,
       schema: {
         type: "object",
         properties: {
@@ -402,7 +451,7 @@ app.post("/api/ai/generate-challenge", rateLimit(25, "ai-challenge"), async (req
       },
     });
 
-    incrementAiStat("generateChallenge");
+    await incrementAiStat("generateChallenge");
     res.json(result);
   } catch (err) {
     handleApiError(res, err, "Could not generate a new challenge right now.");
@@ -416,14 +465,14 @@ app.post("/api/ai/generate-scenario", rateLimit(20, "ai-scenario"), async (req, 
     const recentTopics = cleanString(req.body?.recentTopics, 600);
     const weakSkills = cleanString(req.body?.weakSkills, 300);
 
-    const store = getAdminStore();
-    const rubricSkills = store.rubrics.map((r) => r.skill).join(", ");
+    const rubricList = await listRubrics();
+    const rubricSkills = rubricList.map((r) => r.skill).join(", ");
 
     const result = await runStructuredInteraction({
       contextLabel: "building your real-life assessment scenario",
       systemInstruction:
-        "You design realistic, ethical practical scenario assessments for SwayamSetu. Test whether the learner can apply concepts in real life (work, finance, relationships, leadership, reasoning). Never make clinical or psychological diagnoses.",
-      prompt: `Generate a ${type} practical assessment scenario.\nLearner goals: ${goalsSummary || "leadership, communication, critical thinking"}\nRecent topics studied: ${recentTopics || "fundamentals"}\nSkills needing reinforcement: ${weakSkills || "balanced"}\nRubric skills available: ${rubricSkills}\n\nCreate 3 connected steps or questions mixing decision-making and applied reflection. Provide transparent evaluation criteria.`,
+        "You design realistic, ethical practical scenario assessments for SwayamSetu. Never make clinical or psychological diagnoses.",
+      prompt: `Generate a ${type} practical assessment scenario.\nLearner goals: ${goalsSummary}\nRecent topics: ${recentTopics}\nSkills to reinforce: ${weakSkills}\nRubric skills: ${rubricSkills}\nCreate 3 connected steps mixing choice and written reflection.`,
       schema: {
         type: "object",
         properties: {
@@ -452,7 +501,7 @@ app.post("/api/ai/generate-scenario", rateLimit(20, "ai-scenario"), async (req, 
       },
     });
 
-    incrementAiStat("generateScenario");
+    await incrementAiStat("generateScenario");
     res.json(result);
   } catch (err) {
     handleApiError(res, err, "Could not create your practical assessment right now.");
@@ -471,8 +520,8 @@ app.post("/api/ai/evaluate-response", rateLimit(25, "ai-eval"), async (req, res)
     const result = await runStructuredInteraction({
       contextLabel: "evaluating your practical response",
       systemInstruction:
-        "You are a fair, transparent, non-clinical skill evaluator for SwayamSetu. Score observed performance on practical scenarios using explicit rubrics. Explain strengths, blind spots, and specific next-step advice. Never claim to diagnose personality or mental health.",
-      prompt: `Evaluate the learner's response to "${scenarioTitle}".\nScenario context: ${contextStory}\nLearner responses:\n${answersSummary}\nSkills to score: ${evaluatedSkills.join(", ")}\n\nProvide an overall score (0-100), per-skill scores with short justifications, what worked well, missed concepts, and concrete recommendations for the next week.`,
+        "You are a fair, transparent, non-clinical skill evaluator for SwayamSetu. Never claim to diagnose personality or mental health.",
+      prompt: `Evaluate the learner's response to "${scenarioTitle}".\nContext: ${contextStory}\nResponses:\n${answersSummary}\nSkills: ${evaluatedSkills.join(", ")}`,
       schema: {
         type: "object",
         properties: {
@@ -507,7 +556,7 @@ app.post("/api/ai/evaluate-response", rateLimit(25, "ai-eval"), async (req, res)
       },
     });
 
-    incrementAiStat("evaluateResponse");
+    await incrementAiStat("evaluateResponse");
     res.json(result);
   } catch (err) {
     handleApiError(res, err, "Could not evaluate your response right now.");
@@ -532,7 +581,7 @@ app.post("/api/ai/coach-chat", rateLimit(30, "ai-coach"), async (req, res) => {
     }
 
     const reply = await runCoachChat({ history, userMessage, learnerContext });
-    incrementAiStat("coachChat");
+    await incrementAiStat("coachChat");
     res.json({ reply });
   } catch (err) {
     handleApiError(res, err, "Your AI Coach could not respond right now.");
@@ -548,8 +597,8 @@ app.post("/api/ai/adaptive-reschedule", rateLimit(15, "ai-resched"), async (req,
     const result = await runStructuredInteraction({
       contextLabel: "building a realistic reschedule plan",
       systemInstruction:
-        "You are SwayamSetu's adaptive scheduling engine. Redistribute missed learning activities realistically without overloading any single day. Never punish or mark the learner as failed.",
-      prompt: `Daily limit: ${dailyMinutes} min.\nMissed activities to redistribute:\n${missedActivities}\nAvailable upcoming dates (YYYY-MM-DD):\n${upcomingDates}\n\nPropose a calm, encouraging recovery note and map each missed activity id to a realistic new date.`,
+        "You are SwayamSetu's adaptive scheduling engine. Redistribute missed learning activities realistically without overloading any single day.",
+      prompt: `Daily limit: ${dailyMinutes} min.\nMissed:\n${missedActivities}\nUpcoming dates:\n${upcomingDates}`,
       schema: {
         type: "object",
         properties: {
@@ -561,7 +610,7 @@ app.post("/api/ai/adaptive-reschedule", rateLimit(15, "ai-resched"), async (req,
               type: "object",
               properties: {
                 activityId: { type: "string" },
-                newDate: { type: "string", description: "YYYY-MM-DD" },
+                newDate: { type: "string" },
                 reason: { type: "string" },
               },
               required: ["activityId", "newDate", "reason"],
@@ -572,7 +621,7 @@ app.post("/api/ai/adaptive-reschedule", rateLimit(15, "ai-resched"), async (req,
       },
     });
 
-    incrementAiStat("reschedule");
+    await incrementAiStat("reschedule");
     res.json(result);
   } catch (err) {
     handleApiError(res, err, "Could not calculate a reschedule plan right now.");
@@ -588,7 +637,7 @@ app.post("/api/ai/generate-report-insights", rateLimit(15, "ai-report"), async (
       contextLabel: "preparing your progress report insights",
       systemInstruction:
         "You write crisp, honest monthly and annual development reports for SwayamSetu. Remind learners that scores reflect observed practice performance, not absolute intelligence or personality.",
-      prompt: `Summarize progress for ${periodLabel} using these learner metrics:\n${statsSummary}\n\nReturn an executive summary, top 3 strengths, top 2 focus areas for growth, next month's adaptive difficulty suggestion, and next-programme recommendations.`,
+      prompt: `Summarize progress for ${periodLabel}:\n${statsSummary}`,
       schema: {
         type: "object",
         properties: {
@@ -610,7 +659,7 @@ app.post("/api/ai/generate-report-insights", rateLimit(15, "ai-report"), async (
       },
     });
 
-    incrementAiStat("reportInsights");
+    await incrementAiStat("reportInsights");
     res.json(result);
   } catch (err) {
     handleApiError(res, err, "Could not generate report insights right now.");
@@ -618,224 +667,233 @@ app.post("/api/ai/generate-report-insights", rateLimit(15, "ai-report"), async (
 });
 
 // ============================================================
-// ADMIN PORTAL ENDPOINTS (Role-Protected + First-Run Claim)
+// ADMIN PORTAL ENDPOINTS (Firebase Google Auth + PostgreSQL RBAC)
 // ============================================================
 
 app.get("/api/admin/status", (_req, res) => {
-  const store = getAdminStore();
-  const envConfigured = hasEnvPasscode();
-  const claimed = Boolean(store.credentialHash && store.credentialSalt);
   res.json({
-    envConfigured,
-    needsClaim: !envConfigured && !claimed,
-    claimed,
+    authMode: "firebase-google",
+    ownerEmailHint: getInitialAdminEmail().replace(/(^.{2}).*(@.*$)/, "$1***$2"),
+    openFirstRunClaim: false,
   });
 });
 
-app.post("/api/admin/claim", rateLimit(10, "admin-claim"), (req, res) => {
-  if (hasEnvPasscode()) {
-    return res.status(409).json({
-      error: "An environment ADMIN_PASSCODE is already configured. Please sign in instead.",
-    });
-  }
-  const store = getAdminStore();
-  if (store.credentialHash && store.credentialSalt) {
-    return res.status(409).json({
-      error: "Admin access has already been claimed. Please sign in.",
-    });
-  }
-  const password = typeof req.body?.password === "string" ? req.body.password : "";
-  const actor = cleanString(req.body?.actor, 80) || "Owner Admin";
-  if (password.length < 8) {
-    return res.status(400).json({ error: "Please choose an admin password of at least 8 characters." });
-  }
-  const { hash, salt } = hashPassword(password);
-  store.credentialHash = hash;
-  store.credentialSalt = salt;
-  store.claimedAt = new Date().toISOString();
-  saveAdminStore(store);
+app.get(
+  "/api/admin/overview",
+  requireFirebaseAuth,
+  requireAdminRole(),
+  async (req: AdminAuthedRequest, res) => {
+    try {
+      const [config, resources, rubricRows, feedback, logs, stats, adminUsers] =
+        await Promise.all([
+          getAdminConfig(),
+          listResources(false),
+          listRubrics(),
+          listFeedback(),
+          listAuditLogs(),
+          getAiStatsMap(),
+          listUsersForAdmin(),
+        ]);
 
-  const session = createAdminSession("super_admin", actor);
-  appendAuditLog(actor, "super_admin", "ADMIN_CLAIMED", "admin-auth", "Initial admin password claimed.");
-  res.json({
-    token: session.token,
-    role: session.role,
-    actor: session.actor,
-    expiresAt: session.expiresAt,
-  });
-});
-
-const VALID_ROLES: AdminRole[] = [
-  "super_admin",
-  "content_admin",
-  "assessment_admin",
-  "support_admin",
-];
-
-app.post("/api/admin/login", rateLimit(10, "admin-login"), (req, res) => {
-  const password = typeof req.body?.password === "string" ? req.body.password : "";
-  const requestedRole = cleanString(req.body?.role, 40) as AdminRole;
-  const actor = cleanString(req.body?.actor, 80) || "Administrator";
-  const role: AdminRole = VALID_ROLES.includes(requestedRole) ? requestedRole : "super_admin";
-
-  if (!password) {
-    return res.status(400).json({ error: "Please enter the administrator password." });
-  }
-
-  const store = getAdminStore();
-  let ok = false;
-  if (hasEnvPasscode()) {
-    ok = verifyEnvPasscode(password);
-  } else if (store.credentialHash && store.credentialSalt) {
-    ok = verifyPassword(password, store.credentialHash, store.credentialSalt);
-  } else {
-    return res.status(409).json({ error: "No admin password is set yet. Please complete first-run setup." });
-  }
-
-  if (!ok) {
-    appendAuditLog(actor, role, "LOGIN_FAILED", "admin-auth", "Incorrect admin password supplied.");
-    return res.status(401).json({ error: "Invalid administrator password." });
-  }
-
-  const session = createAdminSession(role, actor);
-  appendAuditLog(actor, role, "LOGIN_SUCCESS", "admin-auth", `Signed in as ${role}.`);
-  res.json({
-    token: session.token,
-    role: session.role,
-    actor: session.actor,
-    expiresAt: session.expiresAt,
-  });
-});
-
-app.post("/api/admin/logout", (req, res) => {
-  const session = getAdminSession(req.headers.authorization);
-  if (session) {
-    appendAuditLog(session.actor, session.role, "LOGOUT", "admin-auth", "Admin signed out.");
-  }
-  revokeAdminSession(req.headers.authorization);
-  res.json({ ok: true });
-});
-
-function requireAdmin(allowedRoles?: AdminRole[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const session = getAdminSession(req.headers.authorization);
-    if (!session) {
-      return res.status(401).json({ error: "Administrator sign-in required." });
+      res.json({
+        session: {
+          uid: req.dbUser!.uid,
+          email: req.dbUser!.email,
+          actor: req.dbUser!.displayName || req.dbUser!.email,
+          role: req.dbUser!.role,
+        },
+        config,
+        resourceQueue: resources,
+        rubrics: rubricRows,
+        feedback: feedback.map((f) => ({
+          id: f.id,
+          timestamp: f.createdAt.toISOString(),
+          userName: f.userName,
+          category: f.category,
+          message: f.message,
+          status: f.status,
+        })),
+        auditLogs: logs.map((l) => ({
+          id: l.id,
+          timestamp: l.timestamp.toISOString(),
+          actor: l.actor,
+          role: l.role,
+          action: l.action,
+          target: l.target,
+          detail: l.detail,
+        })),
+        aiCallStats: stats,
+        users: adminUsers.map((u) => ({
+          id: u.id,
+          email: u.email,
+          displayName: u.displayName,
+          role: u.role,
+          createdAt: u.createdAt.toISOString(),
+        })),
+      });
+    } catch (err) {
+      handleApiError(res, err, "Could not load admin overview from database.");
     }
-    if (allowedRoles && session.role !== "super_admin" && !allowedRoles.includes(session.role)) {
-      return res.status(403).json({ error: `Your role (${session.role}) does not have permission for this action.` });
-    }
-    (req as Request & { adminSession?: typeof session }).adminSession = session;
-    next();
-  };
-}
-
-app.get("/api/admin/overview", requireAdmin(), (req, res) => {
-  const store = getAdminStore();
-  const session = (req as Request & { adminSession: ReturnType<typeof getAdminSession> }).adminSession!;
-  res.json({
-    session: { role: session.role, actor: session.actor, expiresAt: session.expiresAt },
-    config: store.config,
-    resourceQueue: store.resourceQueue,
-    rubrics: store.rubrics,
-    feedback: store.feedback,
-    auditLogs: store.auditLogs.slice(0, 60),
-    aiCallStats: store.aiCallStats,
-  });
-});
-
-app.put("/api/admin/config", requireAdmin(["super_admin"]), (req, res) => {
-  const store = getAdminStore();
-  const session = (req as Request & { adminSession: ReturnType<typeof getAdminSession> }).adminSession!;
-  const defaultModel =
-    req.body?.defaultModel === "gemini-3.5-flash-lite" ? "gemini-3.5-flash-lite" : "gemini-helium";
-  store.config = {
-    defaultModel,
-    goalSystemPrompt: cleanString(req.body?.goalSystemPrompt, 2000) || store.config.goalSystemPrompt,
-    coachSystemPrompt: cleanString(req.body?.coachSystemPrompt, 2000) || store.config.coachSystemPrompt,
-    ethicsGuardrailNote: cleanString(req.body?.ethicsGuardrailNote, 1200) || store.config.ethicsGuardrailNote,
-    allowUserResourceSubmissions: Boolean(req.body?.allowUserResourceSubmissions),
-    strictLicenseVerification: Boolean(req.body?.strictLicenseVerification),
-    updatedAt: new Date().toISOString(),
-  };
-  saveAdminStore(store);
-  appendAuditLog(
-    session.actor,
-    session.role,
-    "CONFIG_UPDATED",
-    "ai-config",
-    `Model set to ${defaultModel}; strict license=${store.config.strictLicenseVerification}.`
-  );
-  res.json({ config: store.config });
-});
-
-app.patch("/api/admin/resources/:id", requireAdmin(["content_admin"]), (req, res) => {
-  const store = getAdminStore();
-  const session = (req as Request & { adminSession: ReturnType<typeof getAdminSession> }).adminSession!;
-  const target = store.resourceQueue.find((r) => r.id === req.params.id);
-  if (!target) {
-    return res.status(404).json({ error: "Resource record not found." });
   }
-  const nextStatus = cleanString(req.body?.status, 20);
-  if (nextStatus === "verified" || nextStatus === "pending" || nextStatus === "rejected") {
-    if (nextStatus === "verified" && store.config.strictLicenseVerification) {
-      const evidence = cleanString(req.body?.verificationEvidence, 400) || target.verificationEvidence;
-      if (!evidence || evidence.trim().length < 10 || !isValidSafeHttpUrl(target.url)) {
-        return res.status(400).json({
-          error: "Strict licensing requires a valid URL and clear verification evidence before approval.",
-        });
+);
+
+app.put(
+  "/api/admin/config",
+  requireFirebaseAuth,
+  requireAdminRole(["super_admin"]),
+  async (req: AdminAuthedRequest, res) => {
+    try {
+      const current = await getAdminConfig();
+      const defaultModel =
+        req.body?.defaultModel === "gemini-3.5-flash-lite"
+          ? "gemini-3.5-flash-lite"
+          : "gemini-helium";
+      const updated = await updateAdminConfig({
+        defaultModel,
+        goalSystemPrompt: cleanString(req.body?.goalSystemPrompt, 2000) || current.goalSystemPrompt,
+        coachSystemPrompt: cleanString(req.body?.coachSystemPrompt, 2000) || current.coachSystemPrompt,
+        ethicsGuardrailNote: cleanString(req.body?.ethicsGuardrailNote, 1200) || current.ethicsGuardrailNote,
+        allowUserResourceSubmissions: Boolean(req.body?.allowUserResourceSubmissions),
+        strictLicenseVerification: Boolean(req.body?.strictLicenseVerification),
+      });
+      await appendAuditLog(
+        req.dbUser!.email,
+        req.dbUser!.role,
+        "CONFIG_UPDATED",
+        "admin_config",
+        `Model set to ${defaultModel}; strict license=${updated.strictLicenseVerification}.`
+      );
+      res.json({ config: updated });
+    } catch (err) {
+      handleApiError(res, err, "Could not update admin configuration.");
+    }
+  }
+);
+
+app.patch(
+  "/api/admin/resources/:id",
+  requireFirebaseAuth,
+  requireAdminRole(["content_admin"]),
+  async (req: AdminAuthedRequest, res) => {
+    try {
+      const cfg = await getAdminConfig();
+      const rows = await listResources(false);
+      const existing = rows.find((r) => r.id === req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Resource record not found." });
       }
-      target.verificationEvidence = evidence;
+      const nextStatus = cleanString(req.body?.status, 20) as "verified" | "pending" | "rejected";
+      if (nextStatus === "verified" && cfg.strictLicenseVerification) {
+        const evidence = cleanString(req.body?.verificationEvidence, 400) || existing.verificationEvidence;
+        if (!evidence || evidence.trim().length < 10 || !isValidSafeHttpUrl(existing.url)) {
+          return res.status(400).json({
+            error: "Strict licensing requires a valid URL and clear verification evidence before approval.",
+          });
+        }
+      }
+      const updated = await updateResourceStatus(req.params.id, {
+        status: nextStatus === "verified" || nextStatus === "pending" || nextStatus === "rejected" ? nextStatus : existing.status as "verified" | "pending" | "rejected",
+        license: typeof req.body?.license === "string" && req.body.license.trim() ? cleanString(req.body.license, 140) : undefined,
+        verificationEvidence: typeof req.body?.verificationEvidence === "string" && req.body.verificationEvidence.trim() ? cleanString(req.body.verificationEvidence, 400) : undefined,
+        notes: typeof req.body?.notes === "string" ? cleanString(req.body.notes, 400) : undefined,
+      });
+      await appendAuditLog(
+        req.dbUser!.email,
+        req.dbUser!.role,
+        "RESOURCE_STATUS_CHANGED",
+        req.params.id,
+        `Marked "${existing.title}" as ${updated?.status}.`
+      );
+      res.json({ resource: updated });
+    } catch (err) {
+      handleApiError(res, err, "Could not update resource verification status.");
     }
-    target.status = nextStatus;
   }
-  if (typeof req.body?.license === "string" && req.body.license.trim()) {
-    target.license = cleanString(req.body.license, 140);
-  }
-  if (typeof req.body?.notes === "string") {
-    target.notes = cleanString(req.body.notes, 400);
-  }
-  target.lastVerifiedDate = new Date().toISOString().slice(0, 10);
-  saveAdminStore(store);
-  appendAuditLog(
-    session.actor,
-    session.role,
-    "RESOURCE_STATUS_CHANGED",
-    target.id,
-    `Marked "${target.title}" as ${target.status}.`
-  );
-  res.json({ resource: target });
-});
+);
 
-app.patch("/api/admin/feedback/:id", requireAdmin(["support_admin"]), (req, res) => {
-  const store = getAdminStore();
-  const session = (req as Request & { adminSession: ReturnType<typeof getAdminSession> }).adminSession!;
-  const fb = store.feedback.find((f) => f.id === req.params.id);
-  if (!fb) return res.status(404).json({ error: "Feedback item not found." });
-  const status = cleanString(req.body?.status, 20);
-  if (status === "open" || status === "reviewed" || status === "resolved") {
-    fb.status = status;
+app.patch(
+  "/api/admin/feedback/:id",
+  requireFirebaseAuth,
+  requireAdminRole(["support_admin"]),
+  async (req: AdminAuthedRequest, res) => {
+    try {
+      const status = cleanString(req.body?.status, 20);
+      if (status !== "open" && status !== "reviewed" && status !== "resolved") {
+        return res.status(400).json({ error: "Invalid feedback status." });
+      }
+      const updated = await updateFeedbackStatus(req.params.id, status);
+      if (!updated) return res.status(404).json({ error: "Feedback item not found." });
+      await appendAuditLog(
+        req.dbUser!.email,
+        req.dbUser!.role,
+        "FEEDBACK_UPDATED",
+        updated.id,
+        `Status set to ${status}.`
+      );
+      res.json({ feedback: updated });
+    } catch (err) {
+      handleApiError(res, err, "Could not update feedback status.");
+    }
   }
-  saveAdminStore(store);
-  appendAuditLog(session.actor, session.role, "FEEDBACK_UPDATED", fb.id, `Status set to ${fb.status}.`);
-  res.json({ feedback: fb });
-});
+);
 
-app.put("/api/admin/rubrics/:id", requireAdmin(["assessment_admin"]), (req, res) => {
-  const store = getAdminStore();
-  const session = (req as Request & { adminSession: ReturnType<typeof getAdminSession> }).adminSession!;
-  const rubric = store.rubrics.find((r) => r.id === req.params.id);
-  if (!rubric) return res.status(404).json({ error: "Rubric not found." });
-  if (typeof req.body?.description === "string" && req.body.description.trim()) {
-    rubric.description = cleanString(req.body.description, 400);
+app.put(
+  "/api/admin/rubrics/:id",
+  requireFirebaseAuth,
+  requireAdminRole(["assessment_admin"]),
+  async (req: AdminAuthedRequest, res) => {
+    try {
+      const description = cleanString(req.body?.description, 400);
+      if (!description) {
+        return res.status(400).json({ error: "Rubric description cannot be empty." });
+      }
+      const updated = await updateRubricDescription(req.params.id, description);
+      if (!updated) return res.status(404).json({ error: "Rubric not found." });
+      await appendAuditLog(
+        req.dbUser!.email,
+        req.dbUser!.role,
+        "RUBRIC_UPDATED",
+        updated.id,
+        `Updated rubric for ${updated.skill}.`
+      );
+      res.json({ rubric: updated });
+    } catch (err) {
+      handleApiError(res, err, "Could not update rubric.");
+    }
   }
-  rubric.updatedAt = new Date().toISOString();
-  saveAdminStore(store);
-  appendAuditLog(session.actor, session.role, "RUBRIC_UPDATED", rubric.id, `Updated rubric for ${rubric.skill}.`);
-  res.json({ rubric });
-});
+);
 
-// Return structured 404 JSON for unmatched API endpoints
+app.patch(
+  "/api/admin/users/:id/role",
+  requireFirebaseAuth,
+  requireAdminRole(["super_admin"]),
+  async (req: AdminAuthedRequest, res) => {
+    try {
+      const userId = Number(req.params.id);
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: "Invalid user ID." });
+      }
+      const nextRole = cleanString(req.body?.role, 40);
+      if (nextRole !== "user" && !isAdminRole(nextRole)) {
+        return res.status(400).json({ error: "Invalid role." });
+      }
+      const updated = await updateUserRole(userId, nextRole);
+      if (!updated) return res.status(404).json({ error: "User not found." });
+      await appendAuditLog(
+        req.dbUser!.email,
+        req.dbUser!.role,
+        "USER_ROLE_UPDATED",
+        String(userId),
+        `Set ${updated.email} role to ${updated.role}.`
+      );
+      res.json({ user: updated });
+    } catch (err) {
+      handleApiError(res, err, "Could not update user role.");
+    }
+  }
+);
+
+// Structured 404 for unknown API paths
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "API endpoint not found." });
 });

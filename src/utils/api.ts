@@ -57,7 +57,13 @@ async function patchJson<T>(url: string, body: unknown, token?: string): Promise
 }
 
 export const api = {
-  health: () => getJson<{ ok: boolean; aiConfigured: boolean }>("/api/health"),
+  health: () =>
+    getJson<{
+      ok: boolean;
+      aiConfigured: boolean;
+      databaseBacked?: boolean;
+      authMode?: string;
+    }>("/api/health"),
   approvedResources: () =>
     getJson<{ resources: Array<Record<string, unknown>> }>("/api/resources/approved"),
   submitResource: (payload: Record<string, unknown>) =>
@@ -96,21 +102,11 @@ export const api = {
     postJson<T>("/api/ai/generate-report-insights", payload),
 
   adminStatus: () =>
-    getJson<{ envConfigured: boolean; needsClaim: boolean; claimed: boolean }>(
-      "/api/admin/status"
-    ),
-  adminClaim: (password: string, actor: string) =>
-    postJson<{ token: string; role: string; actor: string; expiresAt: number }>(
-      "/api/admin/claim",
-      { password, actor }
-    ),
-  adminLogin: (password: string, role: string, actor: string) =>
-    postJson<{ token: string; role: string; actor: string; expiresAt: number }>(
-      "/api/admin/login",
-      { password, role, actor }
-    ),
-  adminLogout: (token: string) =>
-    postJson<{ ok: boolean }>("/api/admin/logout", {}, token),
+    getJson<{
+      authMode: string;
+      ownerEmailHint: string;
+      openFirstRunClaim: boolean;
+    }>("/api/admin/status"),
   adminOverview: <T>(token: string) => getJson<T>("/api/admin/overview", token),
   adminUpdateConfig: <T>(payload: Record<string, unknown>, token: string) =>
     putJson<T>("/api/admin/config", payload, token),
@@ -120,4 +116,6 @@ export const api = {
     patchJson<T>(`/api/admin/feedback/${encodeURIComponent(id)}`, { status }, token),
   adminUpdateRubric: <T>(id: string, description: string, token: string) =>
     putJson<T>(`/api/admin/rubrics/${encodeURIComponent(id)}`, { description }, token),
+  adminUpdateUserRole: <T>(id: number, role: string, token: string) =>
+    patchJson<T>(`/api/admin/users/${id}/role`, { role }, token),
 };

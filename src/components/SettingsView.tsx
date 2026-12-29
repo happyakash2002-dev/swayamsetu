@@ -7,9 +7,11 @@ import {
   RefreshCw,
   Send,
   UserCog,
+  FileText,
 } from "lucide-react";
 import { AppState, NavSection } from "../types.ts";
 import { AVATAR_PRESETS, LearnerAvatar } from "./Artwork.tsx";
+import { PWAInstallButton } from "./PWAInstallButton.tsx";
 import { api } from "../utils/api.ts";
 
 interface SettingsViewProps {
@@ -292,6 +294,15 @@ export function SettingsView({
               <span>Delete Personal Data</span>
             </button>
           )}
+          <button
+            onClick={() => onNavigate("privacy")}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-white border border-[#DCE3F5] text-[#334155] text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-[#F8FAFF]"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Read Privacy Policy</span>
+          </button>
+
+          <PWAInstallButton variant="light" />
         </div>
       </section>
 

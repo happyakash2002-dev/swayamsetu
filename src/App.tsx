@@ -32,11 +32,13 @@ import { ProgressView } from "./components/ProgressView.tsx";
 import { CoachView } from "./components/CoachView.tsx";
 import { SettingsView } from "./components/SettingsView.tsx";
 import { AdminPortalView } from "./components/AdminPortalView.tsx";
+import { PrivacyPolicyView } from "./components/PrivacyPolicyView.tsx";
+import { OfflineIndicator } from "./components/OfflineIndicator.tsx";
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadAppState(loadActiveMode()));
   const [activeSection, setActiveSection] = useState<NavSection>("home");
-  const [screen, setScreen] = useState<"welcome" | "onboarding" | "app" | "admin">(() => {
+  const [screen, setScreen] = useState<"welcome" | "onboarding" | "app" | "admin" | "privacy">(() => {
     const initial = loadAppState(loadActiveMode());
     if (initial.hasCompletedOnboarding) return "app";
     if (initial.onboardingStep > 0) return "onboarding";
@@ -228,6 +230,19 @@ export default function App() {
     </div>
   ) : null;
 
+  if (screen === "privacy") {
+    return (
+      <>
+        <PrivacyPolicyView
+          standalone
+          onBack={() => setScreen(state.hasCompletedOnboarding ? "app" : "welcome")}
+        />
+        <OfflineIndicator />
+        {toastEl}
+      </>
+    );
+  }
+
   if (screen === "admin") {
     return (
       <div className="min-h-screen bg-[#F3F6FF] p-4 sm:p-8">
@@ -237,6 +252,7 @@ export default function App() {
             onToast={showToast}
           />
         </div>
+        <OfflineIndicator />
         {toastEl}
       </div>
     );
@@ -252,7 +268,9 @@ export default function App() {
           }}
           onStartDemo={() => handleSwitchMode("demo")}
           onOpenAdmin={() => setScreen("admin")}
+          onOpenPrivacy={() => setScreen("privacy")}
         />
+        <OfflineIndicator />
         {toastEl}
       </>
     );
@@ -351,6 +369,9 @@ export default function App() {
             onToast={showToast}
           />
         )}
+        {activeSection === "privacy" && (
+          <PrivacyPolicyView onBack={() => setActiveSection("home")} />
+        )}
         {activeSection === "admin" && (
           <AdminPortalView
             onBack={() => setActiveSection("home")}
@@ -358,6 +379,7 @@ export default function App() {
           />
         )}
       </AppShell>
+      <OfflineIndicator />
       {toastEl}
     </>
   );
