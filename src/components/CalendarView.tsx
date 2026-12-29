@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AppState, CalendarActivity, NavSection, ThemeMotif } from "../types.ts";
 import { MonthlyThemeBanner } from "./Artwork.tsx";
+import { ReportAiButton } from "./ReportAiButton.tsx";
 import {
   addDaysIso,
   formatMonthYear,
@@ -294,8 +295,16 @@ export function CalendarView({
             </div>
           )}
           {rescheduleNote && (
-            <div className="rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] p-4 text-sm text-[#065F46]">
-              {rescheduleNote}
+            <div className="rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] p-4 space-y-2 text-sm text-[#065F46]">
+              <p>{rescheduleNote}</p>
+              <div className="flex justify-end">
+                <ReportAiButton
+                  feature="Adaptive Reschedule Plan"
+                  reportedText={rescheduleNote}
+                  userName={state.profile.fullName || "Learner"}
+                  onToast={onToast}
+                />
+              </div>
             </div>
           )}
           {error && (
@@ -585,6 +594,14 @@ export function CalendarView({
                       Original date: {formatShortDate(act.originalDate)} · Rescheduled {act.rescheduleHistory.length}×
                     </div>
                   )}
+                  <div className="flex justify-end pt-1">
+                    <ReportAiButton
+                      feature="Calendar Learning Plan"
+                      reportedText={`${act.topic} — ${act.objective}\nExercise: ${act.practicalExercise}`}
+                      userName={state.profile.fullName || "Learner"}
+                      onToast={onToast}
+                    />
+                  </div>
                 </div>
               ))
             )}

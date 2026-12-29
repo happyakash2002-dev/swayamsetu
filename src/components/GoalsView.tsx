@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Pause, Play, Sparkles, Trash2, Plus, Check, AlertCircle, Loader2 } from "lucide-react";
 import { AppState, GoalInterpretation, LearningFormat, LearningObjective } from "../types.ts";
 import { FORMAT_META } from "../data/verifiedResources.ts";
+import { ReportAiButton } from "./ReportAiButton.tsx";
 import { api } from "../utils/api.ts";
 
 interface GoalsViewProps {
@@ -227,6 +228,33 @@ export function GoalsView({ state, onUpdate, onReopenOnboarding, onToast }: Goal
           </label>
         </div>
       </div>
+
+      {/* Active AI Interpretation / Plan Summary */}
+      {(state.interpretation?.summary || state.programme?.overview) && (
+        <div className="bg-white rounded-3xl border border-[#DCE3F5] shadow-sm p-5 space-y-2">
+          <div className="text-xs font-semibold text-[#3B4FE4]">
+            {state.programme?.title || "Current Learning Plan Summary"}
+          </div>
+          <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
+            {state.programme?.overview || state.interpretation?.summary}
+          </p>
+          <div className="flex justify-end pt-1">
+            <ReportAiButton
+              feature="Learning Plan"
+              reportedText={[
+                state.programme?.title || "",
+                state.programme?.overview || "",
+                state.interpretation?.summary || "",
+                ...objectives.map((o) => `- ${o.title}: ${o.measurableOutcome}`),
+              ]
+                .filter(Boolean)
+                .join("\n")}
+              userName={state.profile.fullName || "Learner"}
+              onToast={onToast}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Add goal inline drawer */}
       {showAdd && (

@@ -15,6 +15,7 @@ import {
 import { AppState, ReportInsights } from "../types.ts";
 import { ProgressRing, SkillGrowthBars, VerticalGrowthChart } from "./VisualCharts.tsx";
 import { ALL_BADGES } from "../data/initialChallenges.ts";
+import { ReportAiButton } from "./ReportAiButton.tsx";
 import { api } from "../utils/api.ts";
 import { formatMonthYear, getTodayIso } from "../utils/url.ts";
 
@@ -340,6 +341,19 @@ export function ProgressView({ state, onUpdate, onToast }: ProgressViewProps) {
                     <p>{state.savedReportInsights.difficultyAdjustment}</p>
                     <p className="pt-1 font-medium">{state.savedReportInsights.nextProgrammeAdvice}</p>
                   </div>
+                </div>
+                <div className="flex justify-end">
+                  <ReportAiButton
+                    feature="Progress Report Insights"
+                    reportedText={[
+                      state.savedReportInsights.headline,
+                      state.savedReportInsights.summary,
+                      `Strengths: ${state.savedReportInsights.strengths.join("; ")}`,
+                      `Next: ${state.savedReportInsights.nextProgrammeAdvice}`,
+                    ].join("\n")}
+                    userName={state.profile.fullName || "Learner"}
+                    onToast={onToast}
+                  />
                 </div>
               </div>
             )}

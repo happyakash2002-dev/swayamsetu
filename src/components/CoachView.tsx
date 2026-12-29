@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { Send, Loader2, AlertCircle, Trash2 } from "lucide-react";
 import { AppState, CoachMessage } from "../types.ts";
 import { CoachMascot } from "./Artwork.tsx";
+import { ReportAiButton } from "./ReportAiButton.tsx";
 import { api } from "../utils/api.ts";
 import { getTodayIso } from "../utils/url.ts";
 
@@ -122,7 +123,7 @@ Recent assessment count: ${state.assessmentAttempts.length}`;
           {state.coachMessages.map((msg) => (
             <div
               key={msg.id}
-              className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+              className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"} gap-1`}
             >
               <div
                 className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
@@ -133,6 +134,15 @@ Recent assessment count: ${state.assessmentAttempts.length}`;
               >
                 {msg.text}
               </div>
+              {msg.role === "assistant" && (
+                <ReportAiButton
+                  feature="AI Coach"
+                  reportedText={msg.text}
+                  userName={state.profile.fullName || "Learner"}
+                  onToast={onToast}
+                  className="px-1"
+                />
+              )}
             </div>
           ))}
 

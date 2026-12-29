@@ -4,6 +4,7 @@ import { db } from "./index.ts";
 import {
   adminConfig,
   aiCallStats,
+  aiReports,
   auditLogs,
   feedbackItems,
   resourceQueue,
@@ -649,6 +650,68 @@ export async function updateUserRole(userId: number, role: AdminRole | "user") {
     return updated || null;
   } catch (error) {
     console.error("Failed to update user role:", error);
+    throw new Error("Database query failed. Please try again later.", { cause: error });
+  }
+}
+
+export async function insertAiReport(payload: {
+  feature: string;
+  reason: string;
+  reportedText: string;
+  userComment: string;
+  userName: string;
+}) {
+  try {
+    await ensureSeeded();
+    const [created] = await db
+      .insert(aiReports)
+      .values({
+        id: `air-${crypto.randomUUID().slice(0, 8)}`,
+        feature: payload.feature,
+        reason: payload.reason,
+        reportedText: payload.reportedText,
+        userComment: payload.userComment,
+        userName: payload.userName,
+        status: "open",
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    console.error("Failed to insert AI report:", error);
+    throw new Error("Could not submit report right now. Please try again later.", {
+      cause: error,
+    });
+  }
+}
+
+export async function listAiReports() {
+  try {
+    await ensureSeeded();
+    return await db
+      .select()
+      .from(aiReports)
+      .orderBy(desc(aiReports.createdAt))
+      .limit(100);
+  } catch (error) {
+    console.error("Failed to list AI reports:", error);
+    throw new Error("Database query failed. Please try again later.", { cause: error });
+  }
+}
+
+export async function updateAiReportStatus(
+  id: string,
+  status: "open" | "reviewed" | "resolved"
+) {
+  try {
+    await ensureSeeded();
+    const [updated] = await db
+      .update(aiReports)
+      .set({ status })
+      .where(eq(aiReports.id, id))
+      .returning();
+    return updated || null;
+  } catch (error) {
+    console.error("Failed to update AI report status:", error);
     throw new Error("Database query failed. Please try again later.", { cause: error });
   }
 }

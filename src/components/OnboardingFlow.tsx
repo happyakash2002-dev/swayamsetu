@@ -28,6 +28,7 @@ import {
   ThemeMotif,
 } from "../types.ts";
 import { AVATAR_PRESETS, LearnerAvatar, MountainSunriseHero } from "./Artwork.tsx";
+import { ReportAiButton } from "./ReportAiButton.tsx";
 import { api } from "../utils/api.ts";
 import { addDaysIso, getTodayIso } from "../utils/url.ts";
 import { VERIFIED_RESOURCES } from "../data/verifiedResources.ts";
@@ -824,6 +825,20 @@ export function OnboardingFlow({
                 )}
               </div>
             )}
+
+            <div className="flex justify-end">
+              <ReportAiButton
+                feature="Goal Interpretation"
+                reportedText={[
+                  state.interpretation.summary,
+                  ...state.interpretation.objectives.map(
+                    (o) => `- ${o.title}: ${o.description} (Outcome: ${o.measurableOutcome})`
+                  ),
+                ].join("\n")}
+                userName={state.profile.fullName || "Learner"}
+                onToast={onToast}
+              />
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <button

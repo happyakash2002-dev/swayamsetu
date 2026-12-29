@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Lock,
   Users,
+  Flag,
 } from "lucide-react";
 import { auth, getFirebaseIdToken, logOutFirebase, signInWithGoogle } from "../lib/firebase.ts";
 import { api } from "../utils/api.ts";
@@ -69,6 +70,16 @@ interface AdminOverviewData {
     message: string;
     status: "open" | "reviewed" | "resolved";
   }>;
+  aiReports: Array<{
+    id: string;
+    timestamp: string;
+    feature: string;
+    reason: string;
+    reportedText: string;
+    userComment: string;
+    userName: string;
+    status: "open" | "reviewed" | "resolved";
+  }>;
   auditLogs: Array<{
     id: string;
     timestamp: string;
@@ -82,7 +93,15 @@ interface AdminOverviewData {
   users: AdminUserRow[];
 }
 
-type AdminTab = "analytics" | "resources" | "ai" | "rubrics" | "feedback" | "users" | "audit";
+type AdminTab =
+  | "analytics"
+  | "resources"
+  | "ai"
+  | "rubrics"
+  | "feedback"
+  | "reports"
+  | "users"
+  | "audit";
 
 const ROLE_OPTIONS = [
   { value: "super_admin", label: "Super Administrator" },
@@ -211,6 +230,19 @@ export function AdminPortalView({ onBack, onToast }: AdminPortalViewProps) {
       onToast(`Feedback marked ${nextStatus}.`);
     } catch (err) {
       setError((err as Error).message || "Could not update feedback.");
+    }
+  };
+
+  const handleAiReportStatus = async (id: string, nextStatus: string) => {
+    const token = await getFirebaseIdToken();
+    if (!token) return;
+    setError(null);
+    try {
+      await api.adminUpdateAiReport(id, nextStatus, token);
+      await loadOverviewWithToken();
+      onToast(`AI report marked ${nextStatus}.`);
+    } catch (err) {
+      setError((err as Error).message || "Could not update AI report.");
     }
   };
 
@@ -367,6 +399,7 @@ export function AdminPortalView({ onBack, onToast }: AdminPortalViewProps) {
             ["ai", "AI Config"],
             ["rubrics", "Rubrics"],
             ["feedback", "Feedback"],
+            ["reports", `AI Reports (${overview.aiReports?.filter((r) => r.status === "open").length ?? 0})`],
             ...(isSuperAdmin ? ([["users", "Users & Roles"]] as [AdminTab, string][]) : []),
             ["audit", "Audit Logs"],
           ] as [AdminTab, string][]
@@ -601,6 +634,61 @@ export function AdminPortalView({ onBack, onToast }: AdminPortalViewProps) {
                     </button>
                   ))}
                 </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === "reports" && (
+        <div className="space-y-3">
+          {!overview.aiReports || overview.aiReports.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 text-sm text-[#64748B] flex items-center gap-2">
+              <Flag className="w-4 h-4 text-[#94A3B8]" />
+              <span>No reported AI responses yet.</span>
+            </div>
+          ) : (
+            overview.aiReports.map((rep) => (
+              <div
+                key={rep.id}
+                className="bg-white rounded-2xl border border-[#E2E8F0] p-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-semibold text-red-700">{rep.reason}</span>
+                      <span className="text-[#64748B]">·</span>
+                      <span className="font-medium text-[#3B4FE4]">{rep.feature}</span>
+                      <span className="text-[#64748B]">·</span>
+                      <span className="text-[#64748B]">
+                        {rep.userName} · {rep.timestamp.slice(0, 16).replace("T", " ")}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5 shrink-0">
+                    {["open", "reviewed", "resolved"].map((st) => (
+                      <button
+                        key={st}
+                        onClick={() => handleAiReportStatus(rep.id, st)}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize cursor-pointer ${
+                          rep.status === st
+                            ? "bg-[#3B4FE4] text-white"
+                            : "bg-[#F8FAFF] text-[#475569]"
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-[#F8FAFF] border border-[#DCE3F5] text-xs text-[#334155] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+                  {rep.reportedText}
+                </div>
+                {rep.userComment && (
+                  <p className="text-xs text-[#475569]">
+                    <strong className="text-[#0F172A]">Reporter note:</strong> {rep.userComment}
+                  </p>
+                )}
               </div>
             ))
           )}

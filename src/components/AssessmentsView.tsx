@@ -11,6 +11,7 @@ import {
 import { AppState, AssessmentEvaluation, AssessmentScenario } from "../types.ts";
 import { INITIAL_SCENARIOS } from "../data/initialChallenges.ts";
 import { ProgressRing, SkillGrowthBars } from "./VisualCharts.tsx";
+import { ReportAiButton } from "./ReportAiButton.tsx";
 import { api } from "../utils/api.ts";
 import { formatShortDate } from "../utils/url.ts";
 
@@ -198,10 +199,23 @@ export function AssessmentsView({ state, onSaveAttempt, onToast }: AssessmentsVi
             </div>
           </div>
 
-          <p className="text-[11px] text-[#64748B] pt-2 border-t border-[#F1F5F9]">
-            {evaluation.disclaimer ||
-              "Assessment scores reflect observed practice performance and are not clinical or absolute measurements of intelligence or personality."}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#F1F5F9]">
+            <p className="text-[11px] text-[#64748B] flex-1 min-w-[220px]">
+              {evaluation.disclaimer ||
+                "Assessment scores reflect observed practice performance and are not clinical or absolute measurements of intelligence or personality."}
+            </p>
+            <ReportAiButton
+              feature="Assessment Evaluation"
+              reportedText={[
+                active.title,
+                `Score: ${evaluation.overallScore}%`,
+                evaluation.summaryFeedback,
+                ...evaluation.skillScores.map((s) => `${s.skill} (${s.score}%): ${s.reason}`),
+              ].join("\n")}
+              userName={state.profile.fullName || "Learner"}
+              onToast={onToast}
+            />
+          </div>
         </div>
       </div>
     );
@@ -344,6 +358,14 @@ export function AssessmentsView({ state, onSaveAttempt, onToast }: AssessmentsVi
             <div
               className="h-full bg-[#3B4FE4] transition-all duration-300"
               style={{ width: `${((stepIdx + 1) / active.steps.length) * 100}%` }}
+            />
+          </div>
+          <div className="flex justify-end">
+            <ReportAiButton
+              feature="Assessment Scenario"
+              reportedText={`${active.title}\n${active.contextStory}\n${step.prompt}`}
+              userName={state.profile.fullName || "Learner"}
+              onToast={onToast}
             />
           </div>
         </div>

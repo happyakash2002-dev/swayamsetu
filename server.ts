@@ -11,10 +11,12 @@ import {
   getAiStatsMap,
   getInitialAdminEmail,
   incrementAiStat,
+  insertAiReport,
   insertFeedback,
   insertSubmittedResource,
   isAdminRole,
   isValidSafeHttpUrl,
+  listAiReports,
   listAuditLogs,
   listFeedback,
   listResources,
@@ -22,6 +24,7 @@ import {
   listUsersForAdmin,
   syncFirebaseUser,
   updateAdminConfig,
+  updateAiReportStatus,
   updateFeedbackStatus,
   updateResourceStatus,
   updateRubricDescription,
@@ -222,6 +225,43 @@ app.post("/api/feedback", rateLimit(15, "feedback"), async (req, res) => {
     res.status(201).json({ feedback: entry });
   } catch (err) {
     handleApiError(res, err, "Could not submit feedback.");
+  }
+});
+
+// Public AI response report -> stored in PostgreSQL for admin review
+const ALLOWED_REPORT_REASONS = new Set([
+  "Inaccurate or misleading",
+  "Harmful or unsafe",
+  "Biased or unfair",
+  "Off-topic or unhelpful",
+  "Copyright or attribution concern",
+  "Privacy concern",
+  "Other",
+]);
+
+app.post("/api/ai/reports", rateLimit(20, "ai-report-submit"), async (req, res) => {
+  try {
+    const feature = cleanString(req.body?.feature, 80) || "AI Response";
+    const rawReason = cleanString(req.body?.reason, 80);
+    const reason = ALLOWED_REPORT_REASONS.has(rawReason) ? rawReason : "Other";
+    const reportedText = cleanString(req.body?.reportedText, 4000);
+    const userComment = cleanString(req.body?.userComment, 800);
+    const userName = cleanString(req.body?.userName, 100) || "Learner";
+
+    if (!reportedText) {
+      return res.status(400).json({ error: "Reported response text is required." });
+    }
+
+    const entry = await insertAiReport({
+      feature,
+      reason,
+      reportedText,
+      userComment,
+      userName,
+    });
+    res.status(201).json({ report: entry });
+  } catch (err) {
+    handleApiError(res, err, "Could not submit your report right now.");
   }
 });
 
@@ -735,12 +775,13 @@ app.get(
   requireAdminRole(),
   async (req: AdminAuthedRequest, res) => {
     try {
-      const [config, resources, rubricRows, feedback, logs, stats, adminUsers] =
+      const [config, resources, rubricRows, feedback, aiReportRows, logs, stats, adminUsers] =
         await Promise.all([
           getAdminConfig(),
           listResources(false),
           listRubrics(),
           listFeedback(),
+          listAiReports(),
           listAuditLogs(),
           getAiStatsMap(),
           listUsersForAdmin(),
@@ -763,6 +804,16 @@ app.get(
           category: f.category,
           message: f.message,
           status: f.status,
+        })),
+        aiReports: aiReportRows.map((r) => ({
+          id: r.id,
+          timestamp: r.createdAt.toISOString(),
+          feature: r.feature,
+          reason: r.reason,
+          reportedText: r.reportedText,
+          userComment: r.userComment,
+          userName: r.userName,
+          status: r.status,
         })),
         auditLogs: logs.map((l) => ({
           id: l.id,
@@ -884,6 +935,32 @@ app.patch(
       res.json({ feedback: updated });
     } catch (err) {
       handleApiError(res, err, "Could not update feedback status.");
+    }
+  }
+);
+
+app.patch(
+  "/api/admin/ai-reports/:id",
+  requireFirebaseAuth,
+  requireAdminRole(["support_admin"]),
+  async (req: AdminAuthedRequest, res) => {
+    try {
+      const status = cleanString(req.body?.status, 20);
+      if (status !== "open" && status !== "reviewed" && status !== "resolved") {
+        return res.status(400).json({ error: "Invalid report status." });
+      }
+      const updated = await updateAiReportStatus(req.params.id, status);
+      if (!updated) return res.status(404).json({ error: "AI report not found." });
+      await appendAuditLog(
+        req.dbUser!.email,
+        req.dbUser!.role,
+        "AI_REPORT_UPDATED",
+        updated.id,
+        `AI report status set to ${status}.`
+      );
+      res.json({ report: updated });
+    } catch (err) {
+      handleApiError(res, err, "Could not update AI report status.");
     }
   }
 );

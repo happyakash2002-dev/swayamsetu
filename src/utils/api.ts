@@ -82,6 +82,13 @@ export const api = {
     postJson<{ resource: Record<string, unknown> }>("/api/resources/submit", payload),
   submitFeedback: (payload: { userName: string; category: string; message: string }) =>
     postJson<{ feedback: Record<string, unknown> }>("/api/feedback", payload),
+  submitAiReport: (payload: {
+    feature: string;
+    reason: string;
+    reportedText: string;
+    userComment?: string;
+    userName?: string;
+  }) => postJson<{ report: Record<string, unknown> }>("/api/ai/reports", payload),
   rubrics: () =>
     getJson<{
       rubrics: Array<{
@@ -134,6 +141,8 @@ export const api = {
     patchJson<T>(`/api/admin/resources/${encodeURIComponent(id)}`, payload, token),
   adminUpdateFeedback: <T>(id: string, status: string, token: string) =>
     patchJson<T>(`/api/admin/feedback/${encodeURIComponent(id)}`, { status }, token),
+  adminUpdateAiReport: <T>(id: string, status: string, token: string) =>
+    patchJson<T>(`/api/admin/ai-reports/${encodeURIComponent(id)}`, { status }, token),
   adminUpdateRubric: <T>(id: string, description: string, token: string) =>
     putJson<T>(`/api/admin/rubrics/${encodeURIComponent(id)}`, { description }, token),
   adminUpdateUserRole: <T>(id: number, role: string, token: string) =>

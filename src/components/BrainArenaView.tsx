@@ -13,6 +13,7 @@ import {
 import { AppState, ArenaChallenge, SkillLevel } from "../types.ts";
 import { ARENA_CATEGORIES, INITIAL_CHALLENGES } from "../data/initialChallenges.ts";
 import { TrophyBurst } from "./Artwork.tsx";
+import { ReportAiButton } from "./ReportAiButton.tsx";
 import { api } from "../utils/api.ts";
 
 interface BrainArenaViewProps {
@@ -182,6 +183,15 @@ export function BrainArenaView({ state, onCompleteChallenge, onToast }: BrainAre
               ))}
             </ul>
           )}
+          <div className="flex justify-end pt-2">
+            <ReportAiButton
+              variant="dark"
+              feature="Brain Arena Challenge"
+              reportedText={`${active.title}\n${active.storySetup}\n${active.prompt}\nFeedback: ${result.feedback}`}
+              userName={state.profile.fullName || "Learner"}
+              onToast={onToast}
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -285,7 +295,13 @@ export function BrainArenaView({ state, onCompleteChallenge, onToast }: BrainAre
             </div>
           )}
 
-          <div className="flex justify-end pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <ReportAiButton
+              feature="Brain Arena Challenge"
+              reportedText={`${active.title}\n${active.storySetup}\n${active.prompt}`}
+              userName={state.profile.fullName || "Learner"}
+              onToast={onToast}
+            />
             <button
               onClick={handleSubmit}
               className="min-h-[46px] px-7 py-2.5 rounded-2xl bg-[#3B4FE4] hover:bg-[#2B3BC4] text-white font-display font-bold text-sm cursor-pointer"

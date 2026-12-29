@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { AppState, CalendarActivity, NavSection } from "../types.ts";
 import { LearnerAvatar, MountainSunriseHero } from "./Artwork.tsx";
+import { ReportAiButton } from "./ReportAiButton.tsx";
 import { getLevelInfo } from "../utils/gamification.ts";
 import { formatShortDate, getTodayIso, safeExternalUrl } from "../utils/url.ts";
 
@@ -210,6 +211,13 @@ export function HomeView({
                       <span>{todayActivity.completed ? "Completed" : "Mark Complete"}</span>
                     </button>
                   </div>
+                </div>
+                <div className="flex justify-end">
+                  <ReportAiButton
+                    feature="Today's Learning Plan"
+                    reportedText={`${todayActivity.topic} — ${todayActivity.objective}`}
+                    userName={state.profile.fullName || "Learner"}
+                  />
                 </div>
               </div>
             ) : (

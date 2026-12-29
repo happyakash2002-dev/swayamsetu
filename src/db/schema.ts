@@ -87,3 +87,14 @@ export const aiCallStats = pgTable("ai_call_stats", {
   callCount: integer("call_count").notNull().default(0),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const aiReports = pgTable("ai_reports", {
+  id: text("id").primaryKey(),
+  feature: text("feature").notNull(),
+  reason: text("reason").notNull(),
+  reportedText: text("reported_text").notNull(),
+  userComment: text("user_comment").notNull().default(""),
+  userName: text("user_name").notNull().default("Learner"),
+  status: text("status").notNull().default("open"), // open | reviewed | resolved
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
