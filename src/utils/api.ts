@@ -56,6 +56,18 @@ async function patchJson<T>(url: string, body: unknown, token?: string): Promise
   return data as T;
 }
 
+async function deleteJson<T>(url: string, token: string): Promise<T> {
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed (${res.status}).`);
+  }
+  return data as T;
+}
+
 export const api = {
   health: () =>
     getJson<{
@@ -104,9 +116,17 @@ export const api = {
   adminStatus: () =>
     getJson<{
       authMode: string;
+      requiresVerifiedGoogle?: boolean;
       ownerEmailHint: string;
       openFirstRunClaim: boolean;
     }>("/api/admin/status"),
+  deleteAccount: (token: string) =>
+    deleteJson<{
+      ok: boolean;
+      dbDeleted: boolean;
+      authDeleted: boolean;
+      clientDeleteRequired?: boolean;
+    }>("/api/account", token),
   adminOverview: <T>(token: string) => getJson<T>("/api/admin/overview", token),
   adminUpdateConfig: <T>(payload: Record<string, unknown>, token: string) =>
     putJson<T>("/api/admin/config", payload, token),

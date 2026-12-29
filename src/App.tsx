@@ -33,12 +33,20 @@ import { CoachView } from "./components/CoachView.tsx";
 import { SettingsView } from "./components/SettingsView.tsx";
 import { AdminPortalView } from "./components/AdminPortalView.tsx";
 import { PrivacyPolicyView } from "./components/PrivacyPolicyView.tsx";
+import { DeleteAccountView } from "./components/DeleteAccountView.tsx";
 import { OfflineIndicator } from "./components/OfflineIndicator.tsx";
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadAppState(loadActiveMode()));
   const [activeSection, setActiveSection] = useState<NavSection>("home");
-  const [screen, setScreen] = useState<"welcome" | "onboarding" | "app" | "admin" | "privacy">(() => {
+  const [screen, setScreen] = useState<
+    "welcome" | "onboarding" | "app" | "admin" | "privacy" | "delete-account"
+  >(() => {
+    if (typeof window !== "undefined") {
+      const p = window.location.pathname.replace(/\/+$/, "");
+      if (p === "/delete-account") return "delete-account";
+      if (p === "/privacy") return "privacy";
+    }
     const initial = loadAppState(loadActiveMode());
     if (initial.hasCompletedOnboarding) return "app";
     if (initial.onboardingStep > 0) return "onboarding";
@@ -230,12 +238,43 @@ export default function App() {
     </div>
   ) : null;
 
+  const navigateHomeFromPublicPage = () => {
+    if (typeof window !== "undefined" && window.location.pathname !== "/") {
+      window.history.replaceState(null, "", "/");
+    }
+    setScreen(state.hasCompletedOnboarding ? "app" : "welcome");
+  };
+
+  if (screen === "delete-account") {
+    return (
+      <>
+        <DeleteAccountView
+          standalone
+          onBack={navigateHomeFromPublicPage}
+          onLocalDataCleared={() => {
+            const cleared = clearPersonalState();
+            setState(cleared);
+            showToast("Personal browser data cleared.");
+          }}
+        />
+        <OfflineIndicator />
+        {toastEl}
+      </>
+    );
+  }
+
   if (screen === "privacy") {
     return (
       <>
         <PrivacyPolicyView
           standalone
-          onBack={() => setScreen(state.hasCompletedOnboarding ? "app" : "welcome")}
+          onBack={navigateHomeFromPublicPage}
+          onOpenDeleteAccount={() => {
+            if (typeof window !== "undefined") {
+              window.history.replaceState(null, "", "/delete-account");
+            }
+            setScreen("delete-account");
+          }}
         />
         <OfflineIndicator />
         {toastEl}
@@ -268,7 +307,18 @@ export default function App() {
           }}
           onStartDemo={() => handleSwitchMode("demo")}
           onOpenAdmin={() => setScreen("admin")}
-          onOpenPrivacy={() => setScreen("privacy")}
+          onOpenPrivacy={() => {
+            if (typeof window !== "undefined") {
+              window.history.replaceState(null, "", "/privacy");
+            }
+            setScreen("privacy");
+          }}
+          onOpenDeleteAccount={() => {
+            if (typeof window !== "undefined") {
+              window.history.replaceState(null, "", "/delete-account");
+            }
+            setScreen("delete-account");
+          }}
         />
         <OfflineIndicator />
         {toastEl}
@@ -370,7 +420,20 @@ export default function App() {
           />
         )}
         {activeSection === "privacy" && (
-          <PrivacyPolicyView onBack={() => setActiveSection("home")} />
+          <PrivacyPolicyView
+            onBack={() => setActiveSection("home")}
+            onOpenDeleteAccount={() => setActiveSection("delete-account")}
+          />
+        )}
+        {activeSection === "delete-account" && (
+          <DeleteAccountView
+            onBack={() => setActiveSection("settings")}
+            onLocalDataCleared={() => {
+              const cleared = clearPersonalState();
+              setState(cleared);
+              showToast("Personal browser data cleared.");
+            }}
+          />
         )}
         {activeSection === "admin" && (
           <AdminPortalView

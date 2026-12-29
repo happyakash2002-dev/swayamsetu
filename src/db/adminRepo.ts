@@ -17,11 +17,11 @@ export type AdminRole =
   | "assessment_admin"
   | "support_admin";
 
-const INITIAL_ADMIN_EMAIL = (
-  process.env["ADMIN_EMAIL"] || "happyakash2002@gmail.com"
-)
-  .trim()
-  .toLowerCase();
+const DEFAULT_OWNER_EMAIL = "happyakash2002@gmail.com";
+const ENV_ADMIN_EMAIL = (process.env["ADMIN_EMAIL"] || "").trim().toLowerCase();
+const INITIAL_ADMIN_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ENV_ADMIN_EMAIL)
+  ? ENV_ADMIN_EMAIL
+  : DEFAULT_OWNER_EMAIL;
 
 const DEFAULT_CONFIG = {
   id: 1,
@@ -265,10 +265,19 @@ export function isAdminRole(role: string): role is AdminRole {
   );
 }
 
-export async function syncFirebaseUser(uid: string, email: string, displayName: string) {
+export async function syncFirebaseUser(
+  uid: string,
+  email: string,
+  displayName: string,
+  emailVerified = false,
+  signInProvider = ""
+) {
   try {
     const normalizedEmail = (email || "").trim().toLowerCase();
-    const isOwnerAdmin = normalizedEmail === INITIAL_ADMIN_EMAIL;
+    const isVerifiedGoogle =
+      emailVerified === true && signInProvider === "google.com";
+    const isOwnerAdmin =
+      isVerifiedGoogle && normalizedEmail === INITIAL_ADMIN_EMAIL;
 
     const existing = await db
       .select()
@@ -316,6 +325,21 @@ export async function syncFirebaseUser(uid: string, email: string, displayName: 
   } catch (error) {
     console.error("Database user sync failed:", error);
     throw new Error("Database query failed. Please try again later.", { cause: error });
+  }
+}
+
+export async function deleteUserByUid(uid: string): Promise<boolean> {
+  try {
+    const deleted = await db
+      .delete(users)
+      .where(eq(users.uid, uid))
+      .returning({ id: users.id });
+    return deleted.length > 0;
+  } catch (error) {
+    console.error("Database user deletion failed:", error);
+    throw new Error("Could not delete account record. Please try again later.", {
+      cause: error,
+    });
   }
 }
 

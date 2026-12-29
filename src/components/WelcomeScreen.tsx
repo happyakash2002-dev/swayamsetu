@@ -8,6 +8,7 @@ interface WelcomeScreenProps {
   onStartDemo: () => void;
   onOpenAdmin: () => void;
   onOpenPrivacy: () => void;
+  onOpenDeleteAccount: () => void;
 }
 
 export function WelcomeScreen({
@@ -15,6 +16,7 @@ export function WelcomeScreen({
   onStartDemo,
   onOpenAdmin,
   onOpenPrivacy,
+  onOpenDeleteAccount,
 }: WelcomeScreenProps) {
   return (
     <div className="min-h-screen w-full relative overflow-hidden bg-[#0F1B4C] text-white flex flex-col">
@@ -105,6 +107,13 @@ export function WelcomeScreen({
                 className="text-[#FDE68A] hover:underline cursor-pointer"
               >
                 Privacy Policy
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                onClick={onOpenDeleteAccount}
+                className="text-blue-100/90 hover:text-white hover:underline cursor-pointer"
+              >
+                Delete Account
               </button>
             </div>
           </div>

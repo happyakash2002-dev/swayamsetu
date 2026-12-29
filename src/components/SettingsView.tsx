@@ -302,6 +302,14 @@ export function SettingsView({
             <span>Read Privacy Policy</span>
           </button>
 
+          <button
+            onClick={() => onNavigate("delete-account")}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-red-100"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete Account &amp; Data</span>
+          </button>
+
           <PWAInstallButton variant="light" />
         </div>
       </section>

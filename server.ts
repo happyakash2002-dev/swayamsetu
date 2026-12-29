@@ -6,6 +6,7 @@ import { createServer as createViteServer } from "vite";
 import {
   AdminRole,
   appendAuditLog,
+  deleteUserByUid,
   getAdminConfig,
   getAiStatsMap,
   getInitialAdminEmail,
@@ -26,6 +27,7 @@ import {
   updateRubricDescription,
   updateUserRole,
 } from "./src/db/adminRepo.ts";
+import { adminAuth } from "./src/lib/firebase-admin.ts";
 import { AuthRequest, requireFirebaseAuth } from "./src/middleware/auth.ts";
 import { runCoachChat, runStructuredInteraction } from "./server/ai.ts";
 
@@ -103,10 +105,19 @@ function requireAdminRole(allowedRoles?: AdminRole[]) {
         res.status(401).json({ error: "Google sign-in required." });
         return;
       }
+      const signInProvider = fbUser.firebase?.sign_in_provider || "";
+      if (fbUser.email_verified !== true || signInProvider !== "google.com") {
+        res.status(403).json({
+          error: "A verified Google account is required for administrator access.",
+        });
+        return;
+      }
       const dbUser = await syncFirebaseUser(
         fbUser.uid,
         fbUser.email || "",
-        fbUser.name || ""
+        fbUser.name || "",
+        fbUser.email_verified === true,
+        signInProvider
       );
       if (!isAdminRole(dbUser.role)) {
         res.status(403).json({
@@ -673,9 +684,49 @@ app.post("/api/ai/generate-report-insights", rateLimit(15, "ai-report"), async (
 app.get("/api/admin/status", (_req, res) => {
   res.json({
     authMode: "firebase-google",
+    requiresVerifiedGoogle: true,
     ownerEmailHint: getInitialAdminEmail().replace(/(^.{2}).*(@.*$)/, "$1***$2"),
     openFirstRunClaim: false,
   });
+});
+
+// Self-service account deletion (Play Store Data Safety compliance)
+app.delete("/api/account", requireFirebaseAuth, rateLimit(10, "acct-delete"), async (req: AuthRequest, res) => {
+  try {
+    const fbUser = req.user;
+    if (!fbUser?.uid) {
+      return res.status(401).json({ error: "Sign-in required to delete your account." });
+    }
+
+    const dbDeleted = await deleteUserByUid(fbUser.uid);
+
+    let authDeleted = false;
+    let clientDeleteRequired = false;
+    try {
+      await adminAuth.deleteUser(fbUser.uid);
+      authDeleted = true;
+    } catch (authErr) {
+      const code = (authErr as { code?: string })?.code || "";
+      if (code === "auth/user-not-found") {
+        authDeleted = true;
+      } else {
+        console.warn("Admin SDK deleteUser unavailable, falling back to client deletion:", code || authErr);
+        clientDeleteRequired = true;
+      }
+    }
+
+    await appendAuditLog(
+      "account-owner",
+      "user",
+      "ACCOUNT_DELETED",
+      "self-service",
+      "Authenticated account and server profile deleted by owner request."
+    );
+
+    res.json({ ok: true, dbDeleted, authDeleted, clientDeleteRequired });
+  } catch (err) {
+    handleApiError(res, err, "Could not delete your account right now. Please sign in again and retry.");
+  }
 });
 
 app.get(
@@ -898,11 +949,26 @@ app.use("/api", (_req, res) => {
   res.status(404).json({ error: "API endpoint not found." });
 });
 
+// Serve Android Digital Asset Links directly with JSON content-type
+// (express.static ignores dotfiles like .well-known by default).
+app.get("/.well-known/assetlinks.json", (_req, res) => {
+  const relPath =
+    process.env.NODE_ENV === "production"
+      ? path.resolve(process.cwd(), "dist/.well-known/assetlinks.json")
+      : path.resolve(process.cwd(), "public/.well-known/assetlinks.json");
+  res.type("application/json");
+  res.sendFile(relPath, (err) => {
+    if (err && !res.headersSent) {
+      res.status(404).json({ error: "assetlinks.json not found." });
+    }
+  });
+});
+
 // Mount Vite middleware in dev or serve static dist in production
 async function start() {
   if (process.env.NODE_ENV === "production") {
     const distPath = path.resolve(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { dotfiles: "allow" }));
     app.get("*", (_req, res) => {
       res.sendFile(path.resolve(distPath, "index.html"));
     });

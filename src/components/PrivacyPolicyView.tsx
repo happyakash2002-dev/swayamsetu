@@ -3,6 +3,7 @@ import { ArrowLeft, ShieldCheck, Database, HardDrive, Sparkles, Lock, Scale, Coo
 
 interface PrivacyPolicyViewProps {
   onBack: () => void;
+  onOpenDeleteAccount?: () => void;
   standalone?: boolean;
 }
 
@@ -66,7 +67,11 @@ const SECTIONS = [
   },
 ];
 
-export function PrivacyPolicyView({ onBack, standalone = false }: PrivacyPolicyViewProps) {
+export function PrivacyPolicyView({
+  onBack,
+  onOpenDeleteAccount,
+  standalone = false,
+}: PrivacyPolicyViewProps) {
   const content = (
     <div className="space-y-6 animate-fade-slide-up max-w-4xl mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -120,13 +125,21 @@ export function PrivacyPolicyView({ onBack, standalone = false }: PrivacyPolicyV
         })}
       </div>
 
-      <section className="bg-white rounded-3xl border border-[#DCE3F5] p-6 space-y-2">
+      <section className="bg-white rounded-3xl border border-[#DCE3F5] p-6 space-y-3">
         <h2 className="font-display text-base font-bold text-[#0F172A]">
-          8. Questions, Requests & Updates
+          8. Questions, Requests &amp; Updates
         </h2>
         <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
-          If you have privacy questions, licensing corrections, or feedback about this policy, submit a note through the <strong>Share Feedback</strong> form in Profile & Settings. Material changes to how SwayamSetu stores or processes data will be reflected on this page with an updated effective date.
+          If you have privacy questions, licensing corrections, or feedback about this policy, submit a note through the <strong>Share Feedback</strong> form in Profile &amp; Settings. Material changes to how SwayamSetu stores or processes data will be reflected on this page with an updated effective date.
         </p>
+        {onOpenDeleteAccount && (
+          <button
+            onClick={onOpenDeleteAccount}
+            className="text-xs font-semibold text-red-600 hover:underline cursor-pointer"
+          >
+            Delete your account &amp; data →
+          </button>
+        )}
       </section>
     </div>
   );

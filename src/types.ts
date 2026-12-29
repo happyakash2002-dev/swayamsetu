@@ -9,6 +9,7 @@ export type NavSection =
   | "coach"
   | "settings"
   | "privacy"
+  | "delete-account"
   | "admin";
 
 export type LearningFormat =
